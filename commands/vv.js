@@ -1,70 +1,140 @@
+// ==================== commands/vv.js ====================
+// WhatsApp removes the media key from a view-once message when you reply to it, so the
+// quoted copy cannot be downloaded. The bot therefore saves view-once media WHEN IT ARRIVES
+// (opt-in: .vv on) and .vv, used as a reply, sends the saved copy back.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import crypto from 'crypto';
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { getSetting, setSetting } from '../setting.js';
+import { boxMessage, errorBox, successBox } from '../setting/theme.js';
+import { getOwnerId } from '../lib/common.js';
+
+const TTL = 60 * 60 * 1000;               // saved media is kept 1 hour
+const MAX_ITEMS = 40;
+const MAX_SIZE = 30 * 1024 * 1024;
+const cache = new Map();                  // "owner:messageId" -> { file, kind, caption, mimetype, ts }
+
+setInterval(() => {
+    const limit = Date.now() - TTL;
+    for (const [key, item] of cache) {
+        if (item.ts < limit || cache.size > MAX_ITEMS) {
+            fs.promises.unlink(item.file).catch(() => {});
+            cache.delete(key);
+        }
+    }
+}, 10 * 60 * 1000).unref();
+
+// Finds a view-once image / video / audio inside a message (wrapped or not)
+function findViewOnce(message) {
+    let m = message;
+    let wrapped = false;
+    for (let i = 0; i < 4; i++) {
+        const viewOnce = m?.viewOnceMessage?.message || m?.viewOnceMessageV2?.message || m?.viewOnceMessageV2Extension?.message;
+        const inner = viewOnce || m?.ephemeralMessage?.message;
+        if (!inner) break;
+        if (viewOnce) wrapped = true;
+        m = inner;
+    }
+    for (const type of ['imageMessage', 'videoMessage', 'audioMessage']) {
+        if (m?.[type] && (m[type].viewOnce || wrapped)) {
+            return { kind: type.replace('Message', ''), msg: m[type] };
+        }
+    }
+    return null;
+}
+
+async function download(msg, kind) {
+    let buffer = Buffer.alloc(0);
+    for await (const chunk of await downloadContentFromMessage(msg, kind)) {
+        buffer = Buffer.concat([buffer, chunk]);
+        if (buffer.length > MAX_SIZE) throw new Error('file too big');
+    }
+    return buffer;
+}
+
+async function send(kaya, from, mek, kind, buffer, caption, mimetype) {
+    const content =
+        kind === 'image' ? { image: buffer, caption } :
+        kind === 'video' ? { video: buffer, caption } :
+        { audio: buffer, mimetype: mimetype || 'audio/ogg; codecs=opus' };
+    await kaya.sendMessage(from, content, { quoted: mek });
+}
 
 export default {
     name: 'vv',
-    alias: ['v1', 'once'],
+    aliases: ['v1', 'once'],
     category: 'Tools',
-    description: 'Allows viewing and saving a “view-once” image or video',
+    description: 'Saves and shows view-once photos, videos and audios',
+    ownerOnly: true,
 
-    async execute(kaya, m, args) {
-        const chatId = m.chat;
+    async execute(kaya, mek, from, args, prefix) {
+        const ownerId = getOwnerId(kaya);
         try {
-            const quoted = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            const action = args[0]?.toLowerCase();
+
+            if (action === 'on' || action === 'off') {
+                setSetting(ownerId, 'vvAuto', action === 'on');
+                return await kaya.sendMessage(from, {
+                    text: successBox(action === 'on'
+                        ? 'View-once saving ON.\nNew view-once media is kept for 1 hour: reply to it with .vv'
+                        : 'View-once saving OFF.')
+                }, { quoted: mek });
+            }
+
+            const ctx = mek.msg?.contextInfo;
+            const quoted = ctx?.quotedMessage;
             if (!quoted) {
-                return await kaya.sendMessage(
-                    chatId, 
-                    { text: '❌ Please reply to a view-once image or video.' }, 
-                    { quoted: m }
-                );
+                return await kaya.sendMessage(from, {
+                    text: boxMessage('VIEW ONCE', `Reply to a view-once media with *${prefix}vv*\n\n• \`${prefix}vv on\` — save view-once media as it arrives\n• \`${prefix}vv off\``, '👁️')
+                }, { quoted: mek });
             }
 
-            // IMAGE view-once
-            if (quoted.imageMessage?.viewOnce) {
-                const stream = await downloadContentFromMessage(quoted.imageMessage, 'image');
-                let buffer = Buffer.from([]);
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-
-                return await kaya.sendMessage(
-                    chatId,
-                    {
-                        image: buffer,
-                        fileName: 'viewonce.jpg',
-                        caption: quoted.imageMessage.caption || ''
-                    },
-                    { quoted: m }
-                );
+            // 1) copy saved when the message arrived
+            const saved = cache.get(`${ownerId}:${ctx.stanzaId}`);
+            if (saved && fs.existsSync(saved.file)) {
+                return await send(kaya, from, mek, saved.kind, fs.readFileSync(saved.file), saved.caption, saved.mimetype);
             }
 
-            // VIDEO view-once
-            if (quoted.videoMessage?.viewOnce) {
-                const stream = await downloadContentFromMessage(quoted.videoMessage, 'video');
-                let buffer = Buffer.from([]);
-                for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
-
-                return await kaya.sendMessage(
-                    chatId,
-                    {
-                        video: buffer,
-                        fileName: 'viewonce.mp4',
-                        caption: quoted.videoMessage.caption || ''
-                    },
-                    { quoted: m }
-                );
+            // 2) direct download (works only if WhatsApp kept the media key)
+            const found = findViewOnce(quoted);
+            if (found?.msg.mediaKey?.length) {
+                const buffer = await download(found.msg, found.kind);
+                return await send(kaya, from, mek, found.kind, buffer, found.msg.caption || '', found.msg.mimetype);
             }
 
-            return await kaya.sendMessage(
-                chatId,
-                { text: '❌ The quoted message is not a view-once image or video.' },
-                { quoted: m }
-            );
-
+            const enabled = getSetting(ownerId, 'vvAuto', false);
+            await kaya.sendMessage(from, {
+                text: errorBox(found
+                    ? `WhatsApp removes the media when you reply to a view-once message.\n${enabled ? 'This one arrived before saving was active or has expired (1 hour).' : `Send ${prefix}vv on, then reply to the NEXT view-once media.`}`
+                    : 'The quoted message is not a view-once media.')
+            }, { quoted: mek });
         } catch (err) {
-            console.error('❌ viewonce command error:', err);
-            await kaya.sendMessage(
-                chatId,
-                { text: '❌ Unable to retrieve the view-once media.' },
-                { quoted: m }
-            );
+            console.error('❌ vv error:', err?.message || err);
+            await kaya.sendMessage(from, { text: errorBox(`Unable to retrieve the media (${err?.message || 'error'}).`) }, { quoted: mek }).catch(() => {});
+        }
+    },
+
+    // Called by case.js for every message: saves view-once media when it arrives
+    async hook(kaya, mek) {
+        if (mek.key?.fromMe || !mek.message) return;
+        const ownerId = getOwnerId(kaya);
+        if (!getSetting(ownerId, 'vvAuto', false)) return;
+
+        const found = findViewOnce(mek.message);
+        if (!found || !found.msg.mediaKey?.length) return;
+        if (Number(found.msg.fileLength?.toString() || 0) > MAX_SIZE) return;
+
+        try {
+            const buffer = await download(found.msg, found.kind);
+            const file = path.join(os.tmpdir(), `kaya_vv_${crypto.randomBytes(6).toString('hex')}`);
+            fs.writeFileSync(file, buffer);
+            cache.set(`${ownerId}:${mek.key.id}`, {
+                file, kind: found.kind, caption: found.msg.caption || '', mimetype: found.msg.mimetype, ts: Date.now()
+            });
+        } catch (err) {
+            console.error('[VV] could not save view-once media:', err?.message || err);
         }
     }
 };
