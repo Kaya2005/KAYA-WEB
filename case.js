@@ -18,6 +18,8 @@ import checkAdminOrOwner from "./setting/checkAdminOrOwner.js";
 
 import { getSetting } from "./setting.js";
 
+import { isBlacklisted } from "./lib/blacklist.js";
+
 import { getString } from "./setting/language.js"; // 🌐 Import de la gestion des langues
 
 // ==========================================
@@ -71,7 +73,9 @@ const UTILITIES = [
     "antispam",
     "antistatus",
     "antigroupstatus",
-    "antiporn",
+    "antibadword",
+    "antiflood",
+    "antiporno",
     "antimention"
 ];
 
@@ -113,6 +117,12 @@ if (fs.existsSync(commandsPath)) {
         }
     }
 }
+
+// ==========================================
+// HOOKS : commandes qui surveillent tous les messages (afk, top, vv...)
+// ==========================================
+
+const HOOKS = [...new Set(commands.values())].filter(c => typeof c.hook === "function");
 
 // ==========================================
 // HANDLER PRINCIPAL
@@ -242,6 +252,20 @@ export default async function caseHandler(
 
             default:
                 body = "";
+        }
+
+        // ==========================================
+        // HOOKS (groupes et privé)
+        // ==========================================
+
+        if (isGroup || from.endsWith("@s.whatsapp.net")) {
+            for (const h of HOOKS) {
+                try {
+                    await h.hook(kaya, mek, from, body, ownerId);
+                } catch (error) {
+                    console.error(`[HOOK ERROR - ${h.name}]:`, error?.message || error);
+                }
+            }
         }
 
         // ==========================================
@@ -568,7 +592,11 @@ export default async function caseHandler(
         // UTILISATEUR BANNI
         // ==========================================
 
-        if (getSetting(ownerId, `banned_${sender}`, false)) {
+        if (
+            getSetting(ownerId, `banned_${sender}`, false) ||
+            isBlacklisted(sender) ||
+            isBlacklisted(mek.key?.participantAlt)
+        ) {
             return;
         }
 
@@ -681,6 +709,11 @@ export default async function caseHandler(
         // ==========================================
         // LOG
         // ==========================================
+
+        // Statistiques globales (.stats)
+        globalThis.kayaStats ??= { commands: 0, byName: {}, since: Date.now() };
+        globalThis.kayaStats.commands++;
+        globalThis.kayaStats.byName[command] = (globalThis.kayaStats.byName[command] || 0) + 1;
 
         console.log(
             chalk.black(chalk.bgWhite("[ CMD ]")),
