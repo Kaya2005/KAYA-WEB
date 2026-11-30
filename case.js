@@ -258,7 +258,7 @@ export default async function caseHandler(
         // HOOKS (groupes et privé)
         // ==========================================
 
-        if (isGroup || from.endsWith("@s.whatsapp.net")) {
+        if (isGroup || from.endsWith("@s.whatsapp.net") || from.endsWith("@lid")) {
             for (const h of HOOKS) {
                 try {
                     await h.hook(kaya, mek, from, body, ownerId);
