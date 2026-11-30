@@ -15,6 +15,7 @@ const TTL = 60 * 60 * 1000;               // saved media is kept 1 hour
 const MAX_ITEMS = 40;
 const MAX_SIZE = 30 * 1024 * 1024;
 const cache = new Map();                  // "owner:messageId" -> { file, kind, caption, mimetype, ts }
+const events = { hook: 0, last: '' };     // shown by ".vv status" (no console needed)
 
 setInterval(() => {
     const limit = Date.now() - TTL;
@@ -83,11 +84,21 @@ export default {
                 }, { quoted: mek });
             }
 
+            if (action === 'status') {
+                const ago = (t) => `${Math.round((Date.now() - t) / 1000)}s ago`;
+                const content =
+                    `• *Saving:* ${getSetting(ownerId, 'vvAuto', false) ? '✅ ON' : '❌ OFF'}\n` +
+                    `• *Saved now:* ${[...cache.keys()].filter(k => k.startsWith(ownerId + ':')).length}\n` +
+                    `• *Messages seen by the bot:* ${events.hook ? ago(events.hook) : 'NEVER (replace case.js and restart)'}\n` +
+                    `• *Last view-once:* ${events.last || 'none received yet'}`;
+                return await kaya.sendMessage(from, { text: boxMessage('VIEW ONCE STATUS', content, '📊') }, { quoted: mek });
+            }
+
             const ctx = mek.msg?.contextInfo;
             const quoted = ctx?.quotedMessage;
             if (!quoted) {
                 return await kaya.sendMessage(from, {
-                    text: boxMessage('VIEW ONCE', `Reply to a view-once media with *${prefix}vv*\n\n• \`${prefix}vv on\` — save view-once media as it arrives\n• \`${prefix}vv off\``, '👁️')
+                    text: boxMessage('VIEW ONCE', `Reply to a view-once media with *${prefix}vv*\n\n• \`${prefix}vv on\` — save view-once media as it arrives\n• \`${prefix}vv off\`\n• \`${prefix}vv status\``, '👁️')
                 }, { quoted: mek });
             }
 
@@ -118,13 +129,21 @@ export default {
 
     // Called by case.js for every message: saves view-once media when it arrives
     async hook(kaya, mek) {
+        events.hook = Date.now();
         if (mek.key?.fromMe || !mek.message) return;
         const ownerId = getOwnerId(kaya);
         if (!getSetting(ownerId, 'vvAuto', false)) return;
 
         const found = findViewOnce(mek.message);
-        if (!found || !found.msg.mediaKey?.length) return;
-        if (Number(found.msg.fileLength?.toString() || 0) > MAX_SIZE) return;
+        if (!found) return;
+        if (!found.msg.mediaKey?.length) {
+            events.last = `${found.kind} received WITHOUT media key (${new Date().toLocaleTimeString('en-GB')})`;
+            return;
+        }
+        if (Number(found.msg.fileLength?.toString() || 0) > MAX_SIZE) {
+            events.last = `${found.kind} too big to save`;
+            return;
+        }
 
         try {
             const buffer = await download(found.msg, found.kind);
@@ -133,7 +152,9 @@ export default {
             cache.set(`${ownerId}:${mek.key.id}`, {
                 file, kind: found.kind, caption: found.msg.caption || '', mimetype: found.msg.mimetype, ts: Date.now()
             });
+            events.last = `${found.kind} SAVED (${new Date().toLocaleTimeString('en-GB')})`;
         } catch (err) {
+            events.last = `ERROR while saving: ${err?.message || err}`;
             console.error('[VV] could not save view-once media:', err?.message || err);
         }
     }
