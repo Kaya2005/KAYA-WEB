@@ -8,15 +8,13 @@ import {
     DisconnectReason,
     useMultiFileAuthState,
     Browsers,
-    getContentType,
-    fetchLatestBaileysVersion
+    getContentType
 } from "@whiskeysockets/baileys";
 
 import { Boom } from "@hapi/boom";
 import fs from "fs";
 import path from "path";
 import pino from "pino";
-import axios from "axios";
 import { fileURLToPath } from "url";
 
 // On importe uniquement le handler principal (caseHandler)
@@ -223,62 +221,6 @@ globalThis.kayaSessions = rentbotTracker;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ==========================================
-// VERSION DE WHATSAPP WEB (erreur 405 "Connection Failure" = version trop ancienne)
-// ==========================================
-
-let waVersionCache = { version: undefined, time: 0 };
-let waVersionPromise = null;
-
-async function fetchWaVersion() {
-    const candidates = [];
-
-    // 1) version actuelle de WhatsApp Web
-    try {
-        const res = await axios.get(
-            "https://web.whatsapp.com/check-update?version=1&platform=web",
-            { timeout: 10000 }
-        );
-        const v = String(res.data?.currentVersion || "").split(".").map(Number);
-        if (v.length === 3 && v.every(Number.isFinite)) candidates.push(v);
-    } catch {}
-
-    // 2) version fournie par le projet Baileys
-    try {
-        const { version } = await fetchLatestBaileysVersion();
-        if (Array.isArray(version) && version.length === 3) candidates.push(version);
-    } catch {}
-
-    if (!candidates.length) return undefined;
-
-    // on garde la plus récente
-    candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-    return candidates[candidates.length - 1];
-}
-
-// Une seule requête partagée par toutes les sessions, valable 30 minutes
-async function getWaVersion() {
-    if (waVersionCache.version && Date.now() - waVersionCache.time < 30 * 60 * 1000) {
-        return waVersionCache.version;
-    }
-
-    if (!waVersionPromise) {
-        waVersionPromise = fetchWaVersion()
-            .then(version => {
-                if (version) {
-                    if (waVersionCache.version?.join(".") !== version.join(".")) {
-                        console.log(`[VERSION] WhatsApp Web ${version.join(".")}`);
-                    }
-                    waVersionCache = { version, time: Date.now() };
-                }
-                return waVersionCache.version;
-            })
-            .finally(() => { waVersionPromise = null; });
-    }
-
-    return waVersionPromise;
-}
-
-// ==========================================
 // SUPPRESSION DOSSIER
 // ==========================================
 
@@ -369,9 +311,6 @@ export function forceCleanupSession(number, teleId = "default") {
         deleteFolderRecursive(configDir);
     }
 }
-
-// Exposed for commands/sessions.js (cleaning of dead sessions)
-globalThis.kayaForceCleanup = forceCleanupSession;
 
 // ==========================================
 // MESSAGE CONNEXION / UPDATE
@@ -498,10 +437,7 @@ export default async function startpairing(
 
     const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 
-    const waVersion = await getWaVersion();
-
     const kaya = makeWASocket({
-        ...(waVersion ? { version: waVersion } : {}),
         logger: pino({ level: "silent" }).child({ level: "silent" }),
         printQRInTerminal: false,
         auth: state,
@@ -685,10 +621,6 @@ export default async function startpairing(
             } catch {}
 
             try {
-                globalThis.kayaAlerts?.sessionOpen?.(number);
-            } catch {}
-
-            try {
                 const initialized = getSetting(number, "welcomeInitialized", false);
                 if (!initialized) {
                     await setSetting(number, "welcomeInitialized", true);
@@ -796,10 +728,6 @@ export default async function startpairing(
 
             if (statusCode === DisconnectReason.loggedOut || statusCode === 403) {
                 console.log(`${logPrefix} ❌ Session fermée définitivement.`);
-
-                try {
-                    globalThis.kayaAlerts?.sessionClosed?.(number);
-                } catch {}
 
                 try {
                     destroySendQueue(kaya);
