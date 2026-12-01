@@ -261,7 +261,6 @@ export async function restoreSessions() {
 
 const rentbotTracker = new Map();
 
-// Shared registry
 globalThis.kayaSessions = rentbotTracker;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -467,8 +466,6 @@ export default async function startpairing(
     }
 
     let isReady = false;
-
-    // Empêche plusieurs demandes de code
     let pairingCodeRequested = false;
 
     const tracker = {
@@ -731,7 +728,7 @@ export default async function startpairing(
         // ======================================
 
         if (
-            qr &&
+            (connection === "connecting" || !!qr) &&
             !state.creds.registered &&
             !pairingCodeRequested
         ) {
