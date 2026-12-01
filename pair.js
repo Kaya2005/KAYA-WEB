@@ -1,6 +1,5 @@
-
 // ==========================================
-// PAIRING FILE - pair.js bot web
+// PAIRING FILE - pair.js bot web (corrigé)
 // ==========================================
 
 import {
@@ -9,7 +8,8 @@ import {
     DisconnectReason,
     useMultiFileAuthState,
     Browsers,
-    getContentType
+    getContentType,
+    fetchLatestBaileysVersion
 } from "@whiskeysockets/baileys";
 
 import { Boom } from "@hapi/boom";
@@ -83,17 +83,35 @@ if (!fs.existsSync(PAIRING_DIR)) {
 }
 
 // ==========================================
-// RANDOM BROWSER ROTATION
+// VERSION WHATSAPP (mise en cache 1h)
 // ==========================================
 
-function getRandomBrowser() {
-    const options = [
-        Browsers.macOS("Safari"),
-        Browsers.windows("Chrome"),
-        Browsers.ubuntu("Firefox")
-    ];
+let cachedVersion = null;
+let cachedVersionAt = 0;
 
-    return options[Math.floor(Math.random() * options.length)];
+async function getWaVersion() {
+    const now = Date.now();
+
+    if (cachedVersion && now - cachedVersionAt < 60 * 60 * 1000) {
+        return cachedVersion;
+    }
+
+    try {
+        const { version } = await fetchLatestBaileysVersion();
+
+        cachedVersion = version;
+        cachedVersionAt = now;
+
+        return version;
+
+    } catch (err) {
+        console.error(
+            "[VERSION] ⚠️ Impossible de récupérer la version WhatsApp:",
+            err.message
+        );
+
+        return cachedVersion || undefined;
+    }
 }
 
 // ==========================================
@@ -192,6 +210,26 @@ export async function restoreSessions() {
         const credsPath = path.join(sessionPath, "creds.json");
 
         if (!fs.existsSync(credsPath)) continue;
+
+        // Ignorer et supprimer les sessions jamais appairées
+        try {
+            const creds = JSON.parse(
+                fs.readFileSync(credsPath, "utf-8")
+            );
+
+            if (!creds.me) {
+                console.log(
+                    `[RESTORE] 🧹 Session non appairée supprimée : ${folder}`
+                );
+
+                deleteFolderRecursive(sessionPath);
+
+                continue;
+            }
+
+        } catch {
+            continue;
+        }
 
         let teleId = "default";
         let userName = "Client WhatsApp";
@@ -314,7 +352,7 @@ function closeConnection(conn) {
 }
 
 // ==========================================
-// CLEANUP SESSION
+// CLEANUP SESSION COMPLÈTE (déconnexion)
 // ==========================================
 
 export function forceCleanupSession(
@@ -372,6 +410,42 @@ export function forceCleanupSession(
 
     if (fs.existsSync(configDir)) {
         deleteFolderRecursive(configDir);
+    }
+}
+
+// ==========================================
+// CLEANUP SESSION NON APPAIRÉE
+// (ne touche pas à userall : on garde le nom/préfixe choisis)
+// ==========================================
+
+function cleanupUnpairedSession(
+    number,
+    teleId,
+    kaya,
+    sessionPath
+) {
+    closeConnection(kaya);
+
+    rentbotTracker.delete(number);
+
+    try {
+        deleteFolderRecursive(sessionPath);
+    } catch {}
+
+    const files = [
+        path.join(PAIRING_DIR, `pairing_${number}.json`)
+    ];
+
+    if (teleId && teleId !== "default") {
+        files.push(
+            path.join(PAIRING_DIR, `pairing_${teleId}.json`)
+        );
+    }
+
+    for (const f of files) {
+        try {
+            if (fs.existsSync(f)) fs.unlinkSync(f);
+        } catch {}
     }
 }
 
@@ -534,6 +608,8 @@ export default async function startpairing(
         saveCreds
     } = await useMultiFileAuthState(sessionPath);
 
+    const version = await getWaVersion();
+
     const kaya = makeWASocket({
         logger: pino({
             level: "silent"
@@ -541,11 +617,14 @@ export default async function startpairing(
             level: "silent"
         }),
 
+        ...(version ? { version } : {}),
+
         printQRInTerminal: false,
 
         auth: state,
 
-        browser: getRandomBrowser(),
+        // Navigateur fixe : indispensable pour le pairing par code
+        browser: Browsers.ubuntu("Chrome"),
 
         connectTimeoutMs: 60000,
 
@@ -725,10 +804,11 @@ export default async function startpairing(
 
         // ======================================
         // PAIRING CODE GENERATION
+        // (uniquement quand le socket est prêt : événement "qr")
         // ======================================
 
         if (
-            (connection === "connecting" || !!qr) &&
+            qr &&
             !state.creds.registered &&
             !pairingCodeRequested
         ) {
@@ -1031,6 +1111,52 @@ export default async function startpairing(
             );
 
             // ==================================
+            // PAIRING RÉUSSI : redémarrage immédiat (515)
+            // ==================================
+
+            if (statusCode === DisconnectReason.restartRequired) {
+                console.log(
+                    `${logPrefix} 🔁 Redémarrage requis après pairing, relance immédiate...`
+                );
+
+                // Laisse le temps à saveCreds d'écrire creds.json
+                await sleep(500);
+
+                startpairing(
+                    nexusDevNumber,
+                    teleId,
+                    userName,
+                    0
+                ).catch(error => {
+                    console.error(
+                        `${logPrefix} ❌ Erreur redémarrage:`,
+                        error.message
+                    );
+                });
+
+                return;
+            }
+
+            // ==================================
+            // SESSION JAMAIS APPAIRÉE : on nettoie, on ne relance pas
+            // ==================================
+
+            if (!state.creds.me) {
+                console.log(
+                    `${logPrefix} 🧹 Session non appairée, nettoyage sans relance.`
+                );
+
+                cleanupUnpairedSession(
+                    number,
+                    teleId,
+                    kaya,
+                    sessionPath
+                );
+
+                return;
+            }
+
+            // ==================================
             // LOGGED OUT
             // ==================================
 
@@ -1063,7 +1189,7 @@ export default async function startpairing(
             } catch {}
 
             // ==================================
-            // AUTO RECONNECT
+            // AUTO RECONNECT (sessions déjà appairées uniquement)
             // ==================================
 
             if (attempt < 10) {
