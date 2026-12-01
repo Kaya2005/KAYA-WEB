@@ -1,3 +1,4 @@
+
 // ==========================================
 // PAIRING FILE - pair.js bot web
 // ==========================================
@@ -17,7 +18,10 @@ import path from "path";
 import pino from "pino";
 import { fileURLToPath } from "url";
 
-// On importe uniquement le handler principal (caseHandler)
+// ==========================================
+// HANDLER PRINCIPAL
+// ==========================================
+
 import handler from "./case.js";
 
 import {
@@ -35,7 +39,10 @@ import { getSetting, setSetting } from "./setting.js";
 // SEND QUEUE
 // ==========================================
 
-import { sendLimited, destroySendQueue } from "./utils/kayaUtils.js";
+import {
+    sendLimited,
+    destroySendQueue
+} from "./utils/kayaUtils.js";
 
 // ==========================================
 // MODE ONLINE
@@ -64,7 +71,12 @@ const BASE_DIR = fs.existsSync("/home/container/Kaya-MD")
     ? "/home/container/Kaya-MD"
     : process.cwd();
 
-const PAIRING_DIR = path.join(BASE_DIR, "data", "richstore", "pairing");
+const PAIRING_DIR = path.join(
+    BASE_DIR,
+    "data",
+    "richstore",
+    "pairing"
+);
 
 if (!fs.existsSync(PAIRING_DIR)) {
     fs.mkdirSync(PAIRING_DIR, { recursive: true });
@@ -80,6 +92,7 @@ function getRandomBrowser() {
         Browsers.windows("Chrome"),
         Browsers.ubuntu("Firefox")
     ];
+
     return options[Math.floor(Math.random() * options.length)];
 }
 
@@ -101,11 +114,16 @@ export function watchPairingRequests() {
             try {
                 const filePath = path.join(PAIRING_DIR, file);
 
-                const data = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+                const data = JSON.parse(
+                    fs.readFileSync(filePath, "utf-8")
+                );
 
-                const teleId = file.replace("request_", "").replace(".json", "");
+                const teleId = file
+                    .replace("request_", "")
+                    .replace(".json", "");
 
-                const cleanNumber = (data.jid || "").replace(/[^0-9]/g, "");
+                const cleanNumber = (data.jid || "")
+                    .replace(/[^0-9]/g, "");
 
                 const requestKey = `${teleId}_${cleanNumber}`;
 
@@ -122,26 +140,33 @@ export function watchPairingRequests() {
 
                 processingRequests.add(requestKey);
 
-                startpairing(data.jid, teleId, data.name || "Client WhatsApp")
-                    .then(() => {
-                        processingRequests.delete(requestKey);
-                    })
+                startpairing(
+                    data.jid,
+                    teleId,
+                    data.name || "Client WhatsApp"
+                )
                     .catch(error => {
-                        processingRequests.delete(requestKey);
                         console.error(
                             `[WATCHER] ❌ Erreur startpairing pour ${data.jid}:`,
                             error
                         );
+                    })
+                    .finally(() => {
+                        processingRequests.delete(requestKey);
                     });
+
             } catch (error) {
-                console.error("[WATCHER] ❌ Erreur traitement demande:", error);
+                console.error(
+                    "[WATCHER] ❌ Erreur traitement demande:",
+                    error
+                );
             }
         }
     }, 5000);
 }
 
 // ==========================================
-// RESTAURATION DES SESSIONS (parallèle par lots)
+// RESTAURATION DES SESSIONS
 // ==========================================
 
 export async function restoreSessions() {
@@ -171,31 +196,52 @@ export async function restoreSessions() {
         let teleId = "default";
         let userName = "Client WhatsApp";
 
-        const metaPath = path.join(sessionPath, "metadata.json");
+        const metaPath = path.join(
+            sessionPath,
+            "metadata.json"
+        );
 
         if (fs.existsSync(metaPath)) {
             try {
-                const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+                const meta = JSON.parse(
+                    fs.readFileSync(metaPath, "utf-8")
+                );
+
                 teleId = meta.teleId || "default";
                 userName = meta.userName || "Client WhatsApp";
+
             } catch {}
         }
 
-        validFolders.push({ folder, teleId, userName });
+        validFolders.push({
+            folder,
+            teleId,
+            userName
+        });
     }
 
     // Lancement par vagues de 5 sessions
     const batchSize = 5;
+
     for (let i = 0; i < validFolders.length; i += batchSize) {
-        const batch = validFolders.slice(i, i + batchSize);
+        const batch = validFolders.slice(
+            i,
+            i + batchSize
+        );
 
         await Promise.all(
             batch.map(async ({ folder, teleId, userName }) => {
                 console.log(
                     `[RESTORE] 🔄 Restauration de la session : ${folder} (ID: ${teleId})`
                 );
+
                 try {
-                    await startpairing(folder, teleId, userName);
+                    await startpairing(
+                        folder,
+                        teleId,
+                        userName
+                    );
+
                 } catch (error) {
                     console.error(
                         `[RESTORE] ❌ Erreur restauration ${folder}:`,
@@ -215,7 +261,7 @@ export async function restoreSessions() {
 
 const rentbotTracker = new Map();
 
-// Shared registry (read by commands/autochannel.js to make every session react)
+// Shared registry
 globalThis.kayaSessions = rentbotTracker;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -272,12 +318,20 @@ function closeConnection(conn) {
 // CLEANUP SESSION
 // ==========================================
 
-export function forceCleanupSession(number, teleId = "default") {
-    console.log(`[CLEANUP] 🧹 Nettoyage de la session pour : ${number}`);
+export function forceCleanupSession(
+    number,
+    teleId = "default"
+) {
+    console.log(
+        `[CLEANUP] 🧹 Nettoyage de la session pour : ${number}`
+    );
 
     const cleanNumber = number.replace(/[^0-9]/g, "");
 
-    const sessionPath = path.join(PAIRING_DIR, cleanNumber);
+    const sessionPath = path.join(
+        PAIRING_DIR,
+        cleanNumber
+    );
 
     if (rentbotTracker.has(cleanNumber)) {
         const tracker = rentbotTracker.get(cleanNumber);
@@ -291,21 +345,31 @@ export function forceCleanupSession(number, teleId = "default") {
         deleteFolderRecursive(sessionPath);
     }
 
-    const pairingFile = path.join(PAIRING_DIR, `pairing_${cleanNumber}.json`);
+    const pairingFile = path.join(
+        PAIRING_DIR,
+        `pairing_${cleanNumber}.json`
+    );
 
     if (fs.existsSync(pairingFile)) {
         fs.unlinkSync(pairingFile);
     }
 
     if (teleId && teleId !== "default") {
-        const altPairingFile = path.join(PAIRING_DIR, `pairing_${teleId}.json`);
+        const altPairingFile = path.join(
+            PAIRING_DIR,
+            `pairing_${teleId}.json`
+        );
 
         if (fs.existsSync(altPairingFile)) {
             fs.unlinkSync(altPairingFile);
         }
     }
 
-    const configDir = path.join(BASE_DIR, "userall", cleanNumber);
+    const configDir = path.join(
+        BASE_DIR,
+        "userall",
+        cleanNumber
+    );
 
     if (fs.existsSync(configDir)) {
         deleteFolderRecursive(configDir);
@@ -316,20 +380,33 @@ export function forceCleanupSession(number, teleId = "default") {
 // MESSAGE CONNEXION / UPDATE
 // ==========================================
 
-async function sendConnectionOrUpdateMessage(kaya, ownerCleanId, statusFile) {
+async function sendConnectionOrUpdateMessage(
+    kaya,
+    ownerCleanId,
+    statusFile
+) {
     const botName = getBotName(ownerCleanId);
 
     let messageText = "";
 
     if (fs.existsSync(statusFile)) {
         try {
-            const updateData = JSON.parse(fs.readFileSync(statusFile, "utf-8"));
+            const updateData = JSON.parse(
+                fs.readFileSync(statusFile, "utf-8")
+            );
 
             fs.unlinkSync(statusFile);
 
-            messageText = updateMessage(updateData, botName);
+            messageText = updateMessage(
+                updateData,
+                botName
+            );
+
         } catch (err) {
-            console.error("❌ Erreur lecture update_status.json:", err.message);
+            console.error(
+                "❌ Erreur lecture update_status.json:",
+                err.message
+            );
 
             if (fs.existsSync(statusFile)) {
                 fs.unlinkSync(statusFile);
@@ -365,11 +442,19 @@ export default async function startpairing(
     const number = nexusDevNumber.replace(/[^0-9]/g, "");
 
     if (!number || number.length < 9) {
-        console.error(`[PAIRING] ❌ Numéro invalide : ${nexusDevNumber}`);
-        throw new Error("Numéro invalide (minimum 9 chiffres requis)");
+        console.error(
+            `[PAIRING] ❌ Numéro invalide : ${nexusDevNumber}`
+        );
+
+        throw new Error(
+            "Numéro invalide (minimum 9 chiffres requis)"
+        );
     }
 
-    const instanceId = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const instanceId = Math.random()
+        .toString(36)
+        .substring(2, 6)
+        .toUpperCase();
 
     const logPrefix = `[${number} | ID:${instanceId}]`;
 
@@ -383,6 +468,9 @@ export default async function startpairing(
 
     let isReady = false;
 
+    // Empêche plusieurs demandes de code
+    let pairingCodeRequested = false;
+
     const tracker = {
         connection: null,
         isConnected: false,
@@ -391,17 +479,25 @@ export default async function startpairing(
 
     rentbotTracker.set(number, tracker);
 
-    const sessionPath = path.join(PAIRING_DIR, number);
+    const sessionPath = path.join(
+        PAIRING_DIR,
+        number
+    );
 
     if (!fs.existsSync(sessionPath)) {
         fs.mkdirSync(sessionPath, { recursive: true });
     }
 
-    const metadataPath = path.join(sessionPath, "metadata.json");
+    const metadataPath = path.join(
+        sessionPath,
+        "metadata.json"
+    );
 
     if (fs.existsSync(metadataPath)) {
         try {
-            const existingMeta = JSON.parse(fs.readFileSync(metadataPath, "utf-8"));
+            const existingMeta = JSON.parse(
+                fs.readFileSync(metadataPath, "utf-8")
+            );
 
             if (
                 teleId === "default" &&
@@ -418,6 +514,7 @@ export default async function startpairing(
             ) {
                 userName = existingMeta.userName;
             }
+
         } catch {}
     }
 
@@ -435,27 +532,58 @@ export default async function startpairing(
         )
     );
 
-    const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
+    const {
+        state,
+        saveCreds
+    } = await useMultiFileAuthState(sessionPath);
 
     const kaya = makeWASocket({
-        logger: pino({ level: "silent" }).child({ level: "silent" }),
+        logger: pino({
+            level: "silent"
+        }).child({
+            level: "silent"
+        }),
+
         printQRInTerminal: false,
+
         auth: state,
+
         browser: getRandomBrowser(),
+
         connectTimeoutMs: 60000,
+
         defaultQueryTimeoutMs: 60000,
+
         keepAliveIntervalMs: 30000,
+
         markOnlineOnConnect: false,
+
         emitOwnEvents: false,
+
         syncFullHistory: false,
+
         shouldSyncHistoryMessage: () => false
     });
+
+    // ==========================================
+    // SEND QUEUE PATCH
+    // ==========================================
 
     if (!kaya._patched) {
         const originalSend = kaya.sendMessage.bind(kaya);
 
-        kaya.sendMessage = async (jid, content, options = {}) => {
-            return await sendLimited(kaya, originalSend, jid, content, options);
+        kaya.sendMessage = async (
+            jid,
+            content,
+            options = {}
+        ) => {
+            return await sendLimited(
+                kaya,
+                originalSend,
+                jid,
+                content,
+                options
+            );
         };
 
         kaya._patched = true;
@@ -463,56 +591,9 @@ export default async function startpairing(
 
     tracker.connection = kaya;
 
-    if (!state.creds.registered) {
-        setTimeout(async () => {
-            try {
-                if (rentbotTracker.get(number)?.connection !== kaya) return;
-
-                const pairingFile = path.join(
-                    PAIRING_DIR,
-                    `pairing_${number}.json`
-                );
-
-                const altPairingFile =
-                    teleId && teleId !== "default"
-                        ? path.join(PAIRING_DIR, `pairing_${teleId}.json`)
-                        : null;
-
-                if (fs.existsSync(pairingFile)) {
-                    fs.unlinkSync(pairingFile);
-                }
-
-                if (altPairingFile && fs.existsSync(altPairingFile)) {
-                    fs.unlinkSync(altPairingFile);
-                }
-
-                let code = await kaya.requestPairingCode(number);
-
-                code = code?.match(/.{1,4}/g)?.join("-") || code;
-
-                console.log(`${logPrefix} 📟 Code de pairage généré : ${code}`);
-
-                const payload = JSON.stringify(
-                    {
-                        number: nexusDevNumber,
-                        code,
-                        userName,
-                        timestamp: new Date().toISOString()
-                    },
-                    null,
-                    2
-                );
-
-                fs.writeFileSync(pairingFile, payload);
-
-                if (altPairingFile) {
-                    fs.writeFileSync(altPairingFile, payload);
-                }
-            } catch (err) {
-                console.error(`${logPrefix} ❌ Erreur génération code:`, err.message);
-            }
-        }, 3000);
-    }
+    // ==========================================
+    // DECODE JID
+    // ==========================================
 
     kaya.decodeJid = jid => {
         if (!jid) return jid;
@@ -529,7 +610,7 @@ export default async function startpairing(
     };
 
     // ==========================================
-    // MESSAGES (traite TOUS les messages du batch)
+    // MESSAGES
     // ==========================================
 
     kaya.ev.on("messages.upsert", async chatUpdate => {
@@ -540,6 +621,7 @@ export default async function startpairing(
                 if (!rawMsg) continue;
 
                 const remoteJid = rawMsg.key?.remoteJid || "";
+
                 const isNewsletter = remoteJid.endsWith("@newsletter");
 
                 if (
@@ -551,7 +633,12 @@ export default async function startpairing(
 
                 const mek = smsg(kaya, rawMsg);
 
-                await handler(kaya, mek, chatUpdate);
+                await handler(
+                    kaya,
+                    mek,
+                    chatUpdate
+                );
+
             } catch (err) {
                 console.error(
                     `${logPrefix} [MESSAGES ERROR]:`,
@@ -561,13 +648,24 @@ export default async function startpairing(
         }
     });
 
+    // ==========================================
+    // ANTI DELETE
+    // ==========================================
+
     kaya.ev.on("messages.update", async updates => {
         if (!isReady) return;
 
         try {
-            await handleAntiDelete(kaya, updates);
+            await handleAntiDelete(
+                kaya,
+                updates
+            );
+
         } catch (err) {
-            console.error("[ANTI-DELETE EVENT ERROR]:", err);
+            console.error(
+                "[ANTI-DELETE EVENT ERROR]:",
+                err
+            );
         }
     });
 
@@ -575,79 +673,242 @@ export default async function startpairing(
     // GROUP PARTICIPANTS
     // ==========================================
 
-    kaya.ev.on("group-participants.update", async update => {
-        if (!isReady) return;
+    kaya.ev.on(
+        "group-participants.update",
+        async update => {
+            if (!isReady) return;
 
-        try {
-            const caseModule = await import("./case.js");
+            try {
+                const caseModule = await import("./case.js");
 
-            const commandMap = caseModule.commands;
+                const commandMap = caseModule.commands;
 
-            const uniqueCommands = new Set(commandMap.values());
+                const uniqueCommands = new Set(
+                    commandMap.values()
+                );
 
-            for (const cmd of uniqueCommands) {
-                if (typeof cmd.participantUpdate === "function") {
-                    try {
-                        await cmd.participantUpdate(kaya, update);
-                    } catch (error) {
-                        console.error("[PARTICIPANT COMMAND ERROR]:", error);
+                for (const cmd of uniqueCommands) {
+                    if (
+                        typeof cmd.participantUpdate === "function"
+                    ) {
+                        try {
+                            await cmd.participantUpdate(
+                                kaya,
+                                update
+                            );
+
+                        } catch (error) {
+                            console.error(
+                                "[PARTICIPANT COMMAND ERROR]:",
+                                error
+                            );
+                        }
                     }
                 }
+
+            } catch (err) {
+                console.error(
+                    "[GROUP PARTICIPANTS ERROR]:",
+                    err
+                );
             }
-        } catch (err) {
-            console.error("[GROUP PARTICIPANTS ERROR]:", err);
         }
-    });
+    );
 
     // ==========================================
     // CONNECTION UPDATE
     // ==========================================
 
     kaya.ev.on("connection.update", async update => {
-        const { connection, lastDisconnect } = update;
+        const {
+            connection,
+            lastDisconnect,
+            qr
+        } = update;
+
+        // ======================================
+        // PAIRING CODE GENERATION
+        // ======================================
+
+        if (
+            qr &&
+            !state.creds.registered &&
+            !pairingCodeRequested
+        ) {
+            pairingCodeRequested = true;
+
+            try {
+                if (
+                    rentbotTracker.get(number)?.connection !== kaya
+                ) {
+                    return;
+                }
+
+                console.log(
+                    `${logPrefix} 📲 Demande de génération du code de pairing...`
+                );
+
+                const pairingFile = path.join(
+                    PAIRING_DIR,
+                    `pairing_${number}.json`
+                );
+
+                const altPairingFile =
+                    teleId && teleId !== "default"
+                        ? path.join(
+                            PAIRING_DIR,
+                            `pairing_${teleId}.json`
+                        )
+                        : null;
+
+                let code = await kaya.requestPairingCode(number);
+
+                if (!code) {
+                    throw new Error(
+                        "WhatsApp n'a retourné aucun code de pairing."
+                    );
+                }
+
+                code = code.match(/.{1,4}/g)?.join("-") || code;
+
+                console.log(
+                    `${logPrefix} 📟 Code de pairage généré : ${code}`
+                );
+
+                const payload = JSON.stringify(
+                    {
+                        number: nexusDevNumber,
+                        code,
+                        userName,
+                        timestamp: new Date().toISOString()
+                    },
+                    null,
+                    2
+                );
+
+                fs.writeFileSync(
+                    pairingFile,
+                    payload
+                );
+
+                if (altPairingFile) {
+                    fs.writeFileSync(
+                        altPairingFile,
+                        payload
+                    );
+                }
+
+            } catch (err) {
+                pairingCodeRequested = false;
+
+                console.error(
+                    `${logPrefix} ❌ Erreur génération code:`,
+                    err.message
+                );
+            }
+        }
+
+        // ======================================
+        // CONNECTION OPEN
+        // ======================================
 
         if (connection === "open") {
-            if (rentbotTracker.get(number)?.connection !== kaya) return;
+            if (
+                rentbotTracker.get(number)?.connection !== kaya
+            ) {
+                return;
+            }
 
-            console.log(`${logPrefix} 🟢 Connexion réussie`);
+            console.log(
+                `${logPrefix} 🟢 Connexion réussie`
+            );
 
             isReady = true;
 
             tracker.status = "connected";
 
-            // Lets commands react to recent posts this session missed while offline
+            // Session open notification
             try {
                 globalThis.kayaOnSessionOpen?.(number);
             } catch {}
 
+            // ==================================
+            // WELCOME INITIALIZATION
+            // ==================================
+
             try {
-                const initialized = getSetting(number, "welcomeInitialized", false);
+                const initialized = getSetting(
+                    number,
+                    "welcomeInitialized",
+                    false
+                );
+
                 if (!initialized) {
-                    await setSetting(number, "welcomeInitialized", true);
-                    await setSetting(number, "welcomeAll", "on");
+                    await setSetting(
+                        number,
+                        "welcomeInitialized",
+                        true
+                    );
+
+                    await setSetting(
+                        number,
+                        "welcomeAll",
+                        "on"
+                    );
+
                     console.log(
                         `${logPrefix} [WELCOME INIT] Première initialisation automatique : welcomeAll = ON`
                     );
                 }
+
             } catch (e) {
-                console.error(`${logPrefix} [WELCOME INIT ERROR]:`, e.message);
+                console.error(
+                    `${logPrefix} [WELCOME INIT ERROR]:`,
+                    e.message
+                );
             }
 
-            // One-time notice about the channel support option (user can disable it)
+            // ==================================
+            // CHANNEL SUPPORT NOTICE
+            // ==================================
+
             try {
-                if (!getSetting(number, "supportchNotifiedV2", false)) {
-                    await setSetting(number, "supportchNotifiedV2", true);
+                if (
+                    !getSetting(
+                        number,
+                        "supportchNotifiedV2",
+                        false
+                    )
+                ) {
+                    await setSetting(
+                        number,
+                        "supportchNotifiedV2",
+                        true
+                    );
+
                     await sleep(3000);
-                    await kaya.sendMessage(number + "@s.whatsapp.net", {
-                        text:
-                            "📢 *KAYA channel support*\n\n" +
-                            "When a user of this bot posts in their WhatsApp channel and enabled *.autochannel*, your number reacts to that post with an emoji.\n" +
-                            "To disable it at any time, send: *.supportch off*"
-                    });
+
+                    await kaya.sendMessage(
+                        number + "@s.whatsapp.net",
+                        {
+                            text:
+                                "📢 *KAYA channel support*\n\n" +
+                                "When a user of this bot posts in their WhatsApp channel and enabled *.autochannel*, your number reacts to that post with an emoji.\n" +
+                                "To disable it at any time, send: *.supportch off*"
+                        }
+                    );
                 }
+
             } catch (e) {
-                console.error(`${logPrefix} [SUPPORTCH NOTICE ERROR]:`, e.message);
+                console.error(
+                    `${logPrefix} [SUPPORTCH NOTICE ERROR]:`,
+                    e.message
+                );
             }
+
+            // ==================================
+            // ALWAYS ONLINE
+            // ==================================
 
             try {
                 const onlineEnabled = false;
@@ -655,11 +916,22 @@ export default async function startpairing(
                 if (onlineEnabled) {
                     startAlwaysOnline(kaya);
                 }
+
             } catch (err) {
-                console.error(`${logPrefix} [ONLINE ERROR]:`, err.message);
+                console.error(
+                    `${logPrefix} [ONLINE ERROR]:`,
+                    err.message
+                );
             }
 
-            const pairingFile = path.join(PAIRING_DIR, `pairing_${number}.json`);
+            // ==================================
+            // DELETE PAIRING FILES
+            // ==================================
+
+            const pairingFile = path.join(
+                PAIRING_DIR,
+                `pairing_${number}.json`
+            );
 
             if (fs.existsSync(pairingFile)) {
                 fs.unlinkSync(pairingFile);
@@ -676,24 +948,42 @@ export default async function startpairing(
                 }
             }
 
+            // ==================================
+            // CONNECTION MESSAGE
+            // ==================================
+
             if (!tracker.isConnected) {
                 tracker.isConnected = true;
 
                 await sleep(4000);
 
-                const statusFile = path.join(BASE_DIR, "utils", "update_status.json");
+                const statusFile = path.join(
+                    BASE_DIR,
+                    "utils",
+                    "update_status.json"
+                );
 
                 if (fs.existsSync(statusFile)) {
                     try {
-                        await sendConnectionOrUpdateMessage(kaya, number, statusFile);
+                        await sendConnectionOrUpdateMessage(
+                            kaya,
+                            number,
+                            statusFile
+                        );
+
                     } catch (e) {
                         console.error(
                             `${logPrefix} ❌ Échec envoi message MAJ:`,
                             e.message
                         );
                     }
+
                 } else {
-                    const isWelcomed = getSetting(number, "botWelcomedOnce", false);
+                    const isWelcomed = getSetting(
+                        number,
+                        "botWelcomedOnce",
+                        false
+                    );
 
                     if (!isWelcomed) {
                         try {
@@ -703,7 +993,12 @@ export default async function startpairing(
                                 statusFile
                             );
 
-                            await setSetting(number, "botWelcomedOnce", true);
+                            await setSetting(
+                                number,
+                                "botWelcomedOnce",
+                                true
+                            );
+
                         } catch (e) {
                             console.error(
                                 `${logPrefix} ❌ Échec envoi message initial:`,
@@ -715,32 +1010,64 @@ export default async function startpairing(
             }
         }
 
+        // ======================================
+        // CONNECTION CLOSE
+        // ======================================
+
         if (connection === "close") {
             isReady = false;
 
             tracker.isConnected = false;
 
-            if (rentbotTracker.get(number)?.connection !== kaya) return;
+            if (
+                rentbotTracker.get(number)?.connection !== kaya
+            ) {
+                return;
+            }
 
-            const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
+            const statusCode = new Boom(
+                lastDisconnect?.error
+            ).output?.statusCode;
 
-            console.log(`${logPrefix} 🔴 Connexion fermée. Code: ${statusCode}`);
+            console.log(
+                `${logPrefix} 🔴 Connexion fermée. Code: ${statusCode}`
+            );
 
-            if (statusCode === DisconnectReason.loggedOut || statusCode === 403) {
-                console.log(`${logPrefix} ❌ Session fermée définitivement.`);
+            // ==================================
+            // LOGGED OUT
+            // ==================================
+
+            if (
+                statusCode === DisconnectReason.loggedOut ||
+                statusCode === 403
+            ) {
+                console.log(
+                    `${logPrefix} ❌ Session fermée définitivement.`
+                );
 
                 try {
                     destroySendQueue(kaya);
                 } catch {}
 
-                forceCleanupSession(number, teleId);
+                forceCleanupSession(
+                    number,
+                    teleId
+                );
 
                 return;
             }
 
+            // ==================================
+            // DESTROY QUEUE
+            // ==================================
+
             try {
                 destroySendQueue(kaya);
             } catch {}
+
+            // ==================================
+            // AUTO RECONNECT
+            // ==================================
 
             if (attempt < 10) {
                 const backoffDelay = Math.min(
@@ -754,16 +1081,24 @@ export default async function startpairing(
 
                 await sleep(backoffDelay);
 
-                if (rentbotTracker.get(number)?.connection !== kaya) return;
+                if (
+                    rentbotTracker.get(number)?.connection !== kaya
+                ) {
+                    return;
+                }
 
-                startpairing(nexusDevNumber, teleId, userName, attempt + 1).catch(
-                    error => {
-                        console.error(
-                            `${logPrefix} ❌ Erreur reconnexion:`,
-                            error.message
-                        );
-                    }
-                );
+                startpairing(
+                    nexusDevNumber,
+                    teleId,
+                    userName,
+                    attempt + 1
+                ).catch(error => {
+                    console.error(
+                        `${logPrefix} ❌ Erreur reconnexion:`,
+                        error.message
+                    );
+                });
+
             } else {
                 console.log(
                     `${logPrefix} 🛑 Trop de tentatives. Pause de 5 minutes avant nouvelle tentative.`
@@ -771,9 +1106,18 @@ export default async function startpairing(
 
                 await sleep(5 * 60 * 1000);
 
-                if (rentbotTracker.get(number)?.connection !== kaya) return;
+                if (
+                    rentbotTracker.get(number)?.connection !== kaya
+                ) {
+                    return;
+                }
 
-                startpairing(nexusDevNumber, teleId, userName, 0).catch(error => {
+                startpairing(
+                    nexusDevNumber,
+                    teleId,
+                    userName,
+                    0
+                ).catch(error => {
                     console.error(
                         `${logPrefix} ❌ Erreur reconnexion finale:`,
                         error.message
@@ -783,8 +1127,14 @@ export default async function startpairing(
         }
     });
 
+    // ==========================================
+    // SAVE CREDENTIALS
+    // ==========================================
+
     kaya.ev.on("creds.update", () => {
-        if (rentbotTracker.get(number)?.connection === kaya) {
+        if (
+            rentbotTracker.get(number)?.connection === kaya
+        ) {
             saveCreds().catch(() => {});
         }
     });
@@ -811,7 +1161,10 @@ function smsg(kaya, m) {
         m.sender = kaya.decodeJid(
             m.fromMe
                 ? kaya.user.id
-                : m.key.participant || m.participant || m.chat || ""
+                : m.key.participant ||
+                  m.participant ||
+                  m.chat ||
+                  ""
         );
     }
 
@@ -820,9 +1173,14 @@ function smsg(kaya, m) {
 
         m.msg = m.message[m.mtype] || {};
 
-        m.body = m.message.conversation || m.msg?.caption || m.msg?.text || "";
+        m.body =
+            m.message.conversation ||
+            m.msg?.caption ||
+            m.msg?.text ||
+            "";
 
-        const quoted = m.msg?.contextInfo?.quotedMessage || null;
+        const quoted =
+            m.msg?.contextInfo?.quotedMessage || null;
 
         if (quoted) {
             const type = getContentType(quoted);
@@ -830,14 +1188,21 @@ function smsg(kaya, m) {
             m.quoted = quoted[type];
 
             if (typeof m.quoted === "string") {
-                m.quoted = { text: m.quoted };
+                m.quoted = {
+                    text: m.quoted
+                };
             }
 
             m.quoted.mtype = type;
 
-            m.quoted.sender = kaya.decodeJid(m.msg.contextInfo.participant);
+            m.quoted.sender = kaya.decodeJid(
+                m.msg.contextInfo.participant
+            );
 
-            m.quoted.text = m.quoted.text || m.quoted.caption || "";
+            m.quoted.text =
+                m.quoted.text ||
+                m.quoted.caption ||
+                "";
         }
     }
 
