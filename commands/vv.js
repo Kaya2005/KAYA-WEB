@@ -16,6 +16,7 @@ const MAX_ITEMS = 40;
 const MAX_SIZE = 30 * 1024 * 1024;
 const cache = new Map();                  // "owner:messageId" -> { file, kind, caption, mimetype, ts }
 const events = { hook: 0, last: '' };     // shown by ".vv status" (no console needed)
+const asked = new Set();                   // placeholders we already asked the phone to resend
 
 setInterval(() => {
     const limit = Date.now() - TTL;
@@ -135,7 +136,26 @@ export default {
         if (!getSetting(ownerId, 'vvAuto', false)) return;
 
         const found = findViewOnce(mek.message);
-        if (!found) return;
+        if (!found) {
+            // Shows in ".vv status" what WhatsApp really delivers for a view-once message
+            const keys = Object.keys(mek.message);
+            if (keys.some(k => /placeholder|viewonce/i.test(k))) {
+                events.last = `unrecognized: ${keys.join(', ')} (${new Date().toLocaleTimeString('en-GB')})`;
+
+                // Linked devices only get a placeholder: ask the phone to send the real message
+                if (keys.includes('placeholderMessage') && typeof kaya.requestPlaceholderResend === 'function' && !asked.has(mek.key.id)) {
+                    asked.add(mek.key.id);
+                    if (asked.size > 200) asked.delete(asked.values().next().value);
+                    try {
+                        await kaya.requestPlaceholderResend(mek.key);
+                        events.last += ' -> resend requested';
+                    } catch (e) {
+                        events.last += ` -> resend failed: ${e?.message || e}`;
+                    }
+                }
+            }
+            return;
+        }
         if (!found.msg.mediaKey?.length) {
             events.last = `${found.kind} received WITHOUT media key (${new Date().toLocaleTimeString('en-GB')})`;
             return;
