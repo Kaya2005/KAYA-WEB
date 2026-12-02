@@ -1,5 +1,5 @@
 // ==========================================
-// FICHIER : case.js
+// FICHIER : case.js web
 // Traitement séquentiel des commandes
 // ==========================================
 
@@ -75,7 +75,7 @@ const UTILITIES = [
     "antigroupstatus",
     "antibadword",
     "antiflood",
-    "antiporno",
+    "antiporn",
     "antimention"
 ];
 
