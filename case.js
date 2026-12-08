@@ -1,7 +1,8 @@
-// ==========================================
-// FICHIER : case.js web (adapté boutons)
-// Traitement séquentiel des commandes
-// ==========================================
+
+ // ==========================================
+ // FICHIER : case.js web (adapté boutons)
+ // Traitement séquentiel des commandes
+ // ==========================================
 
 import { getContentType } from "@whiskeysockets/baileys";
 import fs from "fs";
@@ -41,7 +42,6 @@ const presenceTracker = new Map();
 const cooldownTracker = new Map();
 const chatbotCooldownTracker = new Map();
 
-// Free memory: forget entries older than 1 hour (these Maps otherwise grow forever)
 setInterval(() => {
     const limit = Date.now() - 60 * 60 * 1000;
     for (const map of [presenceTracker, cooldownTracker, chatbotCooldownTracker]) {
@@ -105,7 +105,7 @@ if (fs.existsSync(commandsPath)) {
 }
 
 // ==========================================
-// HOOKS : commandes qui surveillent tous les messages (afk, top, vv...)
+// HOOKS
 // ==========================================
 
 const HOOKS = [...new Set(commands.values())].filter(c => typeof c.hook === "function");
@@ -269,7 +269,7 @@ export default async function caseHandler(
         const { body, isButtonResponse, type } = extractMessageBody(mek.message);
 
         // ==========================================
-        // HOOKS (groupes et privé)
+        // HOOKS
         // ==========================================
 
         if (isGroup || from.endsWith("@s.whatsapp.net") || from.endsWith("@lid")) {
@@ -302,7 +302,6 @@ export default async function caseHandler(
                 const splitArgs = trimmedBody.split(/\s+/);
                 const firstWord = splitArgs[0]?.toLowerCase() || "";
 
-                // 1. NO PREFIX ou clic sur un bouton dont l'id est directement le nom de commande
                 if (noPrefixEnabled || isButtonResponse) {
                     if (commands.has(firstWord)) {
                         prefix = isButtonResponse ? (userPrefix || ".") : "";
@@ -312,7 +311,6 @@ export default async function caseHandler(
                     }
                 }
 
-                // 2. PREFIX PERSONNALISÉ (fonctionne aussi si l'id du bouton commence par le préfixe, ex: ".typing on")
                 if (!isCommand && userPrefix && trimmedBody.startsWith(userPrefix)) {
                     prefix = userPrefix;
                     const commandText = trimmedBody.slice(userPrefix.length).trim();
@@ -325,7 +323,6 @@ export default async function caseHandler(
                     }
                 }
 
-                // 3. TOUS LES PREFIX
                 if (
                     !isCommand &&
                     isAllPrefixEnabled &&
@@ -349,11 +346,12 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // RÉPONSE AU MENU (numéro)
+        // RÉPONSE AU MENU (NUMÉRO OU CATÉGORIE)
         // ==========================================
 
         if (!isCommand && body) {
             const menuCmd = commands.get("menu");
+
             if (menuCmd && typeof menuCmd.handleReply === "function") {
                 const handled = await menuCmd
                     .handleReply(kaya, mek, from, body, ownerId)
@@ -431,7 +429,7 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // PRÉSENCE (Typing / Recording)
+        // PRÉSENCE
         // ==========================================
 
         const lastPresence = presenceTracker.get(from) || 0;
@@ -573,7 +571,7 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // ANTI FLOOD (1 s pour les boutons, 3 s sinon)
+        // ANTI FLOOD
         // ==========================================
 
         const cooldownMs = isButtonResponse ? 1000 : 3000;
