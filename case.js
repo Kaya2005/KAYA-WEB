@@ -1,26 +1,18 @@
 // ==========================================
-// FICHIER : case.js web
+// FICHIER : case.js web (adapté boutons)
 // Traitement séquentiel des commandes
 // ==========================================
 
 import { getContentType } from "@whiskeysockets/baileys";
-
 import fs from "fs";
 import path from "path";
-
 import { pathToFileURL } from "url";
-
 import chalk from "chalk";
-
 import decodeJid from "./setting/decodeJid.js";
-
 import checkAdminOrOwner from "./setting/checkAdminOrOwner.js";
-
 import { getSetting } from "./setting.js";
-
 import { isBlacklisted } from "./lib/blacklist.js";
-
-import { getString } from "./setting/language.js"; // 🌐 Import de la gestion des langues
+import { getString } from "./setting/language.js";
 
 // ==========================================
 // ANTI DELETE
@@ -39,7 +31,6 @@ const __dirname = path.resolve();
 // ==========================================
 
 export const commands = new Map();
-
 const commandsPath = path.join(__dirname, "commands");
 
 // ==========================================
@@ -47,9 +38,7 @@ const commandsPath = path.join(__dirname, "commands");
 // ==========================================
 
 const presenceTracker = new Map();
-
 const cooldownTracker = new Map();
-
 const chatbotCooldownTracker = new Map();
 
 // Free memory: forget entries older than 1 hour (these Maps otherwise grow forever)
@@ -91,9 +80,7 @@ if (fs.existsSync(commandsPath)) {
     for (const file of commandFiles) {
         try {
             const fileUrl = pathToFileURL(path.join(commandsPath, file)).href;
-
             const cmdModule = await import(fileUrl);
-
             const cmd = cmdModule.default || cmdModule;
 
             if (cmd?.name) {
@@ -101,7 +88,6 @@ if (fs.existsSync(commandsPath)) {
             }
 
             const cmdAliases = cmd?.aliases || cmd?.alias;
-
             if (Array.isArray(cmdAliases)) {
                 cmdAliases.forEach(alias => {
                     if (alias) {
@@ -125,6 +111,74 @@ if (fs.existsSync(commandsPath)) {
 const HOOKS = [...new Set(commands.values())].filter(c => typeof c.hook === "function");
 
 // ==========================================
+// EXTRACTION TEXTE / BOUTONS
+// ==========================================
+
+function extractMessageBody(message) {
+    if (!message) return { body: "", isButtonResponse: false };
+
+    const type = getContentType(message);
+    const isButtonResponse = [
+        "interactiveResponseMessage",
+        "templateButtonReplyMessage",
+        "buttonsResponseMessage"
+    ].includes(type);
+
+    let body = "";
+
+    switch (type) {
+        case "interactiveResponseMessage": {
+            const paramsJson =
+                message?.interactiveResponseMessage
+                    ?.nativeFlowResponseMessage?.paramsJson;
+
+            if (paramsJson) {
+                try {
+                    const parsed = JSON.parse(paramsJson);
+                    body =
+                        parsed.id ||
+                        parsed.selectedId ||
+                        parsed.command ||
+                        "";
+                } catch {
+                    body = "";
+                }
+            }
+            break;
+        }
+
+        case "templateButtonReplyMessage":
+            body = message?.templateButtonReplyMessage?.selectedId || "";
+            break;
+
+        case "buttonsResponseMessage":
+            body = message?.buttonsResponseMessage?.selectedButtonId || "";
+            break;
+
+        case "conversation":
+            body = message?.conversation || "";
+            break;
+
+        case "extendedTextMessage":
+            body = message?.extendedTextMessage?.text || "";
+            break;
+
+        case "imageMessage":
+            body = message?.imageMessage?.caption || "";
+            break;
+
+        case "videoMessage":
+            body = message?.videoMessage?.caption || "";
+            break;
+
+        default:
+            body = "";
+    }
+
+    return { body, isButtonResponse, type };
+}
+
+// ==========================================
 // HANDLER PRINCIPAL
 // ==========================================
 
@@ -139,30 +193,47 @@ export default async function caseHandler(
         // VALIDATION
         // ==========================================
 
+        const isNewsletter = mek?.key?.remoteJid?.endsWith("@newsletter");
+
         if (
             !mek ||
-            !mek.message ||
             !mek.key ||
             !mek.key.id ||
-            mek.key.id.startsWith("BAE5")
+            mek.key.id.startsWith("BAE5") ||
+            (!mek.message && !isNewsletter)
         ) {
             return;
         }
 
         const sender = mek.sender;
-
         const from = mek.key.remoteJid;
 
         if (!from) {
             return;
         }
 
+        // ==========================================
+        // POSTS DE CHAÎNES : NEWSLETTER
+        // ==========================================
+
+        if (isNewsletter) {
+            const autoReactCh = commands.get("autoreactch");
+            if (autoReactCh && typeof autoReactCh.listen === "function") {
+                await autoReactCh.listen(kaya, mek, from).catch(() => {});
+            }
+
+            const autoChannel = commands.get("autochannel");
+            if (autoChannel && typeof autoChannel.listen === "function") {
+                await autoChannel.listen(kaya, mek, from).catch(() => {});
+            }
+
+            if (!mek.message) {
+                return;
+            }
+        }
+
         const isGroup = from.endsWith("@g.us");
-
-        const isNewsletter = from.endsWith("@newsletter"); // 📌 Détection des chaînes WhatsApp
-
         const ownerId = kaya.user?.id ? kaya.user.id.split(":")[0] : "";
-
         const groupId = from.split("@")[0];
 
         // ==========================================
@@ -185,74 +256,17 @@ export default async function caseHandler(
 
         if (from === "status@broadcast") {
             const autostatus = commands.get("autostatus");
-
             if (autostatus && typeof autostatus.detect === "function") {
                 await autostatus.detect(kaya, mek, from).catch(() => {});
             }
-
             return;
         }
 
         // ==========================================
-        // EXTRACTION TEXTE
+        // EXTRACTION TEXTE & RÉPONSES BOUTONS
         // ==========================================
 
-        const type = getContentType(mek.message);
-
-        let body = "";
-
-        switch (type) {
-            case "interactiveResponseMessage": {
-                const paramsJson =
-                    mek.message?.interactiveResponseMessage
-                        ?.nativeFlowResponseMessage?.paramsJson;
-
-                if (paramsJson) {
-                    try {
-                        const parsed = JSON.parse(paramsJson);
-
-                        body =
-                            parsed.id ||
-                            parsed.selectedId ||
-                            parsed.command ||
-                            "";
-                    } catch {
-                        body = "";
-                    }
-                }
-
-                break;
-            }
-
-            case "templateButtonReplyMessage":
-                body =
-                    mek.message?.templateButtonReplyMessage?.selectedId || "";
-                break;
-
-            case "buttonsResponseMessage":
-                body =
-                    mek.message?.buttonsResponseMessage?.selectedButtonId || "";
-                break;
-
-            case "conversation":
-                body = mek.message?.conversation || "";
-                break;
-
-            case "extendedTextMessage":
-                body = mek.message?.extendedTextMessage?.text || "";
-                break;
-
-            case "imageMessage":
-                body = mek.message?.imageMessage?.caption || "";
-                break;
-
-            case "videoMessage":
-                body = mek.message?.videoMessage?.caption || "";
-                break;
-
-            default:
-                body = "";
-        }
+        const { body, isButtonResponse, type } = extractMessageBody(mek.message);
 
         // ==========================================
         // HOOKS (groupes et privé)
@@ -277,91 +291,76 @@ export default async function caseHandler(
         let prefix = "";
         let args = [];
 
+        const userPrefix = getSetting(ownerId, "prefix", ".");
+        const isAllPrefixEnabled = Boolean(getSetting(ownerId, "allPrefix", false));
+        const noPrefixEnabled = Boolean(getSetting(ownerId, "noPrefix", false));
+
         if (body) {
             const trimmedBody = body.trim();
 
             if (trimmedBody) {
                 const splitArgs = trimmedBody.split(/\s+/);
-
                 const firstWord = splitArgs[0]?.toLowerCase() || "";
 
-                const userPrefix = getSetting(ownerId, "prefix", ".");
-
-                const isAllPrefixEnabled = Boolean(
-                    getSetting(ownerId, "allPrefix", false)
-                );
-
-                const noPrefixEnabled = Boolean(
-                    getSetting(ownerId, "noPrefix", false)
-                );
-
-                // ==========================================
-                // NO PREFIX
-                // ==========================================
-
-                if (noPrefixEnabled) {
+                // 1. NO PREFIX ou clic sur un bouton dont l'id est directement le nom de commande
+                if (noPrefixEnabled || isButtonResponse) {
                     if (commands.has(firstWord)) {
-                        prefix = "";
-
+                        prefix = isButtonResponse ? (userPrefix || ".") : "";
                         args = splitArgs;
-
                         commandName = firstWord;
-
                         isCommand = true;
                     }
                 }
 
-                // ==========================================
-                // PREFIX PERSONNALISÉ
-                // ==========================================
-
-                else if (userPrefix && trimmedBody.startsWith(userPrefix)) {
+                // 2. PREFIX PERSONNALISÉ (fonctionne aussi si l'id du bouton commence par le préfixe, ex: ".typing on")
+                if (!isCommand && userPrefix && trimmedBody.startsWith(userPrefix)) {
                     prefix = userPrefix;
-
-                    const commandText = trimmedBody
-                        .slice(userPrefix.length)
-                        .trim();
-
+                    const commandText = trimmedBody.slice(userPrefix.length).trim();
                     args = commandText ? commandText.split(/\s+/) : [];
-
                     const rawCmd = args[0]?.toLowerCase();
 
                     if (rawCmd && commands.has(rawCmd)) {
                         commandName = rawCmd;
-
                         isCommand = true;
                     }
                 }
 
-                // ==========================================
-                // TOUS LES PREFIX
-                // ==========================================
-
-                else if (
+                // 3. TOUS LES PREFIX
+                if (
+                    !isCommand &&
                     isAllPrefixEnabled &&
                     /^[\p{Extended_Pictographic}\p{S}\p{P}]/u.test(trimmedBody)
                 ) {
-                    const match = trimmedBody.match(
-                        /^[\p{Extended_Pictographic}\p{S}\p{P}]/u
-                    );
+                    const match = trimmedBody.match(/^[\p{Extended_Pictographic}\p{S}\p{P}]/u);
 
                     if (match) {
                         prefix = match[0];
-
-                        const commandText = trimmedBody
-                            .slice(prefix.length)
-                            .trim();
-
+                        const commandText = trimmedBody.slice(prefix.length).trim();
                         args = commandText ? commandText.split(/\s+/) : [];
-
                         const rawCmd = args[0]?.toLowerCase();
 
                         if (rawCmd && commands.has(rawCmd)) {
                             commandName = rawCmd;
-
                             isCommand = true;
                         }
                     }
+                }
+            }
+        }
+
+        // ==========================================
+        // RÉPONSE AU MENU (numéro)
+        // ==========================================
+
+        if (!isCommand && body) {
+            const menuCmd = commands.get("menu");
+            if (menuCmd && typeof menuCmd.handleReply === "function") {
+                const handled = await menuCmd
+                    .handleReply(kaya, mek, from, body, ownerId)
+                    .catch(() => false);
+
+                if (handled) {
+                    return;
                 }
             }
         }
@@ -371,46 +370,22 @@ export default async function caseHandler(
         // ==========================================
 
         let hasActiveUtility = false;
-
         for (const utilName of UTILITIES) {
-            if (
-                getSetting(ownerId, utilName, false, isGroup ? groupId : null)
-            ) {
+            if (getSetting(ownerId, utilName, false, isGroup ? groupId : null)) {
                 hasActiveUtility = true;
-
                 break;
             }
         }
 
         // ==========================================
-        // AUTO REACT ACTIF ?
+        // AUTO REACT / CHATBOT / PRÉSENCE
         // ==========================================
 
-        const isAutoReactActive = Boolean(
-            getSetting(ownerId, "autoreact", false)
-        );
-
-        // ==========================================
-        // CHATBOT ACTIF ?
-        // ==========================================
-
+        const isAutoReactActive = Boolean(getSetting(ownerId, "autoreact", false));
         const chatbotMode = getSetting(ownerId, "chatbot_mode", "off");
-
         const isChatbotActive = chatbotMode !== "off";
-
-        // ==========================================
-        // VÉRIFICATION DES MODES TYPING ET RECORDING
-        // ==========================================
-
         const isTypingActive = Boolean(getSetting(ownerId, "typing", false));
-
-        const isRecordingActive = Boolean(
-            getSetting(ownerId, "recording", false)
-        );
-
-        // ==========================================
-        // MESSAGE SANS TRAITEMENT
-        // ==========================================
+        const isRecordingActive = Boolean(getSetting(ownerId, "recording", false));
 
         if (
             !isCommand &&
@@ -419,7 +394,7 @@ export default async function caseHandler(
             !isChatbotActive &&
             !isTypingActive &&
             !isRecordingActive &&
-            !isNewsletter // Permet de laisser passer les messages des chaînes pour l'autoreactch
+            !isNewsletter
         ) {
             return;
         }
@@ -439,32 +414,16 @@ export default async function caseHandler(
 
             if (!isMedia && body) {
                 const chatbotModule = commands.get("chatbot");
-
-                if (
-                    chatbotModule &&
-                    typeof chatbotModule.listen === "function"
-                ) {
+                if (chatbotModule && typeof chatbotModule.listen === "function") {
                     const chatbotKey = `${ownerId}:${from}`;
-
-                    const lastChatbotMessage =
-                        chatbotCooldownTracker.get(chatbotKey) || 0;
+                    const lastChatbotMessage = chatbotCooldownTracker.get(chatbotKey) || 0;
 
                     if (Date.now() - lastChatbotMessage >= 4000) {
                         chatbotCooldownTracker.set(chatbotKey, Date.now());
-
                         try {
-                            await chatbotModule.listen(
-                                kaya,
-                                mek,
-                                from,
-                                body,
-                                ownerId
-                            );
+                            await chatbotModule.listen(kaya, mek, from, body, ownerId);
                         } catch (error) {
-                            console.error(
-                                "[CHATBOT ERROR]:",
-                                error?.message || error
-                            );
+                            console.error("[CHATBOT ERROR]:", error?.message || error);
                         }
                     }
                 }
@@ -476,19 +435,16 @@ export default async function caseHandler(
         // ==========================================
 
         const lastPresence = presenceTracker.get(from) || 0;
-
         if (Math.random() > 0.4 && Date.now() - lastPresence > 30000) {
             let presenceSent = false;
 
             if (isTypingActive) {
                 await kaya.sendPresenceUpdate("composing", from).catch(() => {});
-
                 presenceSent = true;
             }
 
             if (isRecordingActive) {
                 await kaya.sendPresenceUpdate("recording", from).catch(() => {});
-
                 presenceSent = true;
             }
 
@@ -498,33 +454,13 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // AUTO REACT & AUTO REACT CHANNEL
+        // AUTO REACT
         // ==========================================
 
-        if (isAutoReactActive || isNewsletter) {
-            // Pour les groupes / privés
-            if (isAutoReactActive) {
-                const autoReact = commands.get("autoreact");
-
-                if (autoReact && typeof autoReact.listen === "function") {
-                    await autoReact.listen(kaya, mek, from).catch(() => {});
-                }
-            }
-
-            // Pour les chaînes (Newsletter) avec autoreactch
-            if (isNewsletter) {
-                const autoReactCh = commands.get("autoreactch");
-
-                if (autoReactCh && typeof autoReactCh.listen === "function") {
-                    await autoReactCh.listen(kaya, mek, from).catch(() => {});
-                }
-
-                // Réaction de tes sessions à tes posts (commands/autochannel.js)
-                const autoChannel = commands.get("autochannel");
-
-                if (autoChannel && typeof autoChannel.listen === "function") {
-                    await autoChannel.listen(kaya, mek, from).catch(() => {});
-                }
+        if (isAutoReactActive) {
+            const autoReact = commands.get("autoreact");
+            if (autoReact && typeof autoReact.listen === "function") {
+                await autoReact.listen(kaya, mek, from).catch(() => {});
             }
         }
 
@@ -533,15 +469,7 @@ export default async function caseHandler(
         // ==========================================
 
         if (hasActiveUtility) {
-            await executeUtilities(
-                kaya,
-                mek,
-                from,
-                body,
-                ownerId,
-                groupId,
-                isGroup
-            );
+            await executeUtilities(kaya, mek, from, body, ownerId, groupId, isGroup);
         }
 
         // ==========================================
@@ -557,9 +485,7 @@ export default async function caseHandler(
         // ==========================================
 
         const status = await checkAdminOrOwner(kaya, from, sender);
-
         const sudoList = getSetting(ownerId, "sudo_list", []);
-
         const isSudo = Array.isArray(sudoList) && sudoList.includes(sender);
 
         // ==========================================
@@ -568,13 +494,8 @@ export default async function caseHandler(
 
         if (!mek.key.fromMe) {
             const privateMode = getSetting(ownerId, "privateMode", false);
-
             const blockInbox = getSetting(ownerId, "blockInbox", false);
-
-            const userPrefix = getSetting(ownerId, "prefix", ".");
-
             const lowerBody = body.toLowerCase();
-
             const isPairCommand =
                 lowerBody.startsWith(`${userPrefix}pair`) ||
                 lowerBody.startsWith("pair");
@@ -589,7 +510,7 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // UTILISATEUR BANNI
+        // UTILISATEUR BANNI / BLACKLIST
         // ==========================================
 
         if (
@@ -605,15 +526,12 @@ export default async function caseHandler(
         // ==========================================
 
         const rawCommand = args.shift();
-
         if (!rawCommand) {
             return;
         }
 
         const command = rawCommand.toLowerCase();
-
         const cmd = commands.get(command);
-
         if (!cmd) {
             return;
         }
@@ -655,18 +573,18 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // ANTI FLOOD
+        // ANTI FLOOD (1 s pour les boutons, 3 s sinon)
         // ==========================================
 
+        const cooldownMs = isButtonResponse ? 1000 : 3000;
         const lastCommandTime = cooldownTracker.get(sender) || 0;
 
-        if (Date.now() - lastCommandTime < 3000) {
+        if (Date.now() - lastCommandTime < cooldownMs) {
             console.log(
                 chalk.yellow(
                     `[ANTI-FLOOD] Commande ${command} ignorée pour ${sender}`
                 )
             );
-
             return;
         }
 
@@ -678,22 +596,19 @@ export default async function caseHandler(
 
         if (cmd.botAdmin) {
             const metadata = await kaya.groupMetadata(from).catch(() => null);
-
             if (!metadata) {
                 return await kaya.sendMessage(
                     from,
-                    { text: "Error reading group metadata." },
+                    { text: getString(ownerId, "errorOccurred") },
                     { quoted: mek }
                 );
             }
 
             const botNumber = decodeJid(kaya.user.id).split("@")[0];
-
             const botData = metadata.participants.find(participant => {
                 const participantNumber = (
                     participant.phoneNumber || decodeJid(participant.id)
                 ).split("@")[0];
-
                 return participantNumber === botNumber;
             });
 
@@ -707,10 +622,9 @@ export default async function caseHandler(
         }
 
         // ==========================================
-        // LOG
+        // LOG & STATS
         // ==========================================
 
-        // Statistiques globales (.stats)
         globalThis.kayaStats ??= { commands: 0, byName: {}, since: Date.now() };
         globalThis.kayaStats.commands++;
         globalThis.kayaStats.byName[command] = (globalThis.kayaStats.byName[command] || 0) + 1;
@@ -718,6 +632,7 @@ export default async function caseHandler(
         console.log(
             chalk.black(chalk.bgWhite("[ CMD ]")),
             chalk.green(command),
+            isButtonResponse ? chalk.magenta("(BTN)") : "",
             "from",
             chalk.blue(mek.pushName || from)
         );
@@ -727,19 +642,30 @@ export default async function caseHandler(
         // ==========================================
 
         try {
-            // Client proxy local pour forcer le reply (quoted: mek) uniquement lors des commandes
-            const clientForCmd = Object.create(kaya);
-            clientForCmd.sendMessage = async (jid, content, options = {}) => {
-                if (options.quoted === undefined) {
-                    options.quoted = mek;
+            const kayaCmd = new Proxy(kaya, {
+                get(target, prop) {
+                    if (prop === "sendMessage") {
+                        return (jid, content, options = {}) =>
+                            target.sendMessage(
+                                jid,
+                                content,
+                                options.quoted
+                                    ? options
+                                    : { ...options, quoted: mek }
+                            );
+                    }
+
+                    const value = Reflect.get(target, prop, target);
+                    return typeof value === "function"
+                        ? value.bind(target)
+                        : value;
                 }
-                return kaya.sendMessage(jid, content, options);
-            };
+            });
 
             if (typeof cmd.execute === "function") {
-                await cmd.execute(clientForCmd, mek, from, args, prefix);
+                await cmd.execute(kayaCmd, mek, from, args, prefix);
             } else if (typeof cmd.run === "function") {
-                await cmd.run(clientForCmd, mek, args, prefix);
+                await cmd.run(kayaCmd, mek, args, prefix);
             }
         } catch (cmdErr) {
             console.error(
@@ -786,7 +712,6 @@ async function executeUtilities(
         }
 
         const util = commands.get(name);
-
         if (util && typeof util.detect === "function") {
             try {
                 await util.detect(kaya, mek, from, body);
