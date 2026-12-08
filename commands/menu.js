@@ -36,11 +36,11 @@ function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
     const categories = [
         `📂 ${toSmallCaps('main menu')}`,
         ...cats.map((cat, index) =>
-            `${index + 1} ❯ ${toSmallCaps(`${cat} menu`)}`
+            `${index + 1} ➠ ${toSmallCaps(`${cat} menu`)}`
         )
     ];
 
-    categories.splice(1, 0, `0 ❯ ${toSmallCaps('all menu')}`);
+    categories.splice(1, 0, `0 ➠ ${toSmallCaps('all menu')}`);
 
     const content = [
         ...details,
@@ -50,7 +50,6 @@ function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
         `Reply with a number (0-${cats.length}) .`
     ].join('\n');
 
-    // Utilise ton thème sans emoji devant le nom du bot
     return boxMessage(botName || 'KAYA BOT', content, '').trimStart();
 }
 
@@ -75,7 +74,6 @@ function buildMenuButtons(cats) {
         });
     });
 
-    // Plusieurs sections pour répartir les catégories
     const sections = [];
 
     for (let i = 0; i < rows.length; i += 10) {
@@ -105,13 +103,11 @@ function buildCategoryText({ cat, cmds = [], prefix }) {
         `❯ ${prefix}${command.toLowerCase()}`
     );
 
-    const content = [
-        ...lines,
-        '',
-        'Reply with a number to open another category.'
-    ].join('\n');
-
-    return boxMessage(`${cat} menu`, content, '📂');
+    return boxMessage(
+        `${cat} menu`,
+        lines.join('\n'),
+        '📂'
+    );
 }
 
 // ==========================================
@@ -257,10 +253,6 @@ export default {
             const isCategorySelection = text.startsWith('MENU_CATEGORY_');
 
             if (!isNumber && !isCategorySelection) return false;
-
-            // ======================================
-            // IDENTIFIER LE MENU D'ORIGINE
-            // ======================================
 
             const stanzaId =
                 mek.msg?.contextInfo?.stanzaId ||
@@ -425,7 +417,6 @@ export default {
                 { quoted: mek }
             );
 
-            // Garder la possibilité de répondre par numéro
             const newEntry = {
                 ...entry,
                 expires: Date.now() + TTL
