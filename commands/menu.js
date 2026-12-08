@@ -22,40 +22,40 @@ function prune() {
 }
 
 // ==========================================
-// EN-TÊTE DU MENU
+// CONSTRUCTION DU MENU PRINCIPAL
 // ==========================================
 
-function buildHeader({ name, prefix, totalCmds, botName }) {
-    const content = [
+function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
+    const details = [
         `👤 ${toSmallCaps('user')} : ${name}`,
         `🔰 ${toSmallCaps('prefix')} : ${prefix || '-'}`,
         `📚 ${toSmallCaps('cmds')} : ${totalCmds}`,
         `⚡ ${toSmallCaps('version')} : v${BOT_VERSION}`
+    ];
+
+    const categories = [
+        `📂 ${toSmallCaps('main menu')}`,
+        ...cats.map((cat, index) =>
+            `${index + 1} ❯ ${toSmallCaps(`${cat} menu`)}`
+        )
+    ];
+
+    categories.splice(1, 0, `0 ❯ ${toSmallCaps('all menu')}`);
+
+    const content = [
+        ...details,
+        '',
+        ...categories,
+        '',
+        `Reply with a number (0-${cats.length}) .`
     ].join('\n');
 
-    return boxMessage(botName || 'KAYA BOT', content, '🤖');
+    // Utilise ton thème sans emoji devant le nom du bot
+    return boxMessage(botName || 'KAYA BOT', content, '').trimStart();
 }
 
 // ==========================================
-// SOMMAIRE DES CATÉGORIES
-// ==========================================
-
-function buildIndexText({ cats }) {
-    const lines = [`0 ❯ ${toSmallCaps('all menu')}`];
-
-    cats.forEach((cat, index) => {
-        lines.push(`${index + 1} ❯ ${toSmallCaps(`${cat} menu`)}`);
-    });
-
-    return boxMessage(
-        'main menu',
-        lines.join('\n'),
-        '📂'
-    );
-}
-
-// ==========================================
-// BOUTON DU MENU PRINCIPAL
+// BOUTON DU MENU PRINCIPAL UNIQUEMENT
 // ==========================================
 
 function buildMenuButtons(cats) {
@@ -75,14 +75,21 @@ function buildMenuButtons(cats) {
         });
     });
 
+    // Plusieurs sections pour répartir les catégories
+    const sections = [];
+
+    for (let i = 0; i < rows.length; i += 10) {
+        sections.push({
+            title: i === 0 ? 'Kaya Bot Categories' : 'More Categories',
+            rows: rows.slice(i, i + 10)
+        });
+    }
+
     return [{
         name: 'single_select',
         buttonParamsJson: JSON.stringify({
             title: 'Select Category',
-            sections: [{
-                title: 'Kaya Bot Categories',
-                rows
-            }]
+            sections
         })
     }];
 }
@@ -98,11 +105,13 @@ function buildCategoryText({ cat, cmds = [], prefix }) {
         `❯ ${prefix}${command.toLowerCase()}`
     );
 
-    return boxMessage(
-        `${cat} menu`,
-        lines.join('\n'),
-        '📂'
-    );
+    const content = [
+        ...lines,
+        '',
+        'Reply with a number to open another category.'
+    ].join('\n');
+
+    return boxMessage(`${cat} menu`, content, '📂');
 }
 
 // ==========================================
@@ -183,16 +192,13 @@ export default {
                 0
             );
 
-            const caption = [
-                buildHeader({
-                    name,
-                    prefix,
-                    totalCmds,
-                    botName
-                }),
-                '',
-                buildIndexText({ cats })
-            ].join('\n\n');
+            const caption = buildMainMenu({
+                name,
+                prefix,
+                totalCmds,
+                botName,
+                cats
+            });
 
             const entry = {
                 cats,
@@ -385,15 +391,19 @@ export default {
                     .join('\n\n');
 
                 caption = [
-                    buildHeader({
-                        name: mek.pushName || sender.split('@')[0],
-                        prefix,
-                        totalCmds,
-                        botName
-                    }),
+                    boxMessage(
+                        botName || 'KAYA BOT',
+                        [
+                            `👤 ${toSmallCaps('user')} : ${mek.pushName || sender.split('@')[0]}`,
+                            `🔰 ${toSmallCaps('prefix')} : ${prefix || '-'}`,
+                            `📚 ${toSmallCaps('cmds')} : ${totalCmds}`,
+                            `⚡ ${toSmallCaps('version')} : v${BOT_VERSION}`
+                        ].join('\n'),
+                        ''
+                    ).trimStart(),
                     '',
                     all
-                ].join('\n\n');
+                ].join('\n');
 
             } else {
                 caption = buildCategoryText({
