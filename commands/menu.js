@@ -7,11 +7,11 @@ import checkAdminOrOwner from '../setting/checkAdminOrOwner.js';
 import { toSmallCaps, boxMessage } from '../setting/theme.js';
 
 // ==========================================
-// ÉTAT : menus en attente d'une réponse
-// clé = id exact du message menu
+// ÉTAT : MENUS EN ATTENTE D'UNE RÉPONSE
 // ==========================================
+
 const pending = new Map();
-const TTL = 10 * 60 * 1000; // 10 minutes
+const TTL = 10 * 60 * 1000;
 
 function prune() {
     const now = Date.now();
@@ -21,7 +21,10 @@ function prune() {
     }
 }
 
-// Small caps sans accents
+// ==========================================
+// SMALL CAPS SANS ACCENTS
+// ==========================================
+
 const sc = (str) =>
     toSmallCaps(
         String(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -31,7 +34,6 @@ const sc = (str) =>
 // BLOCS DE TEXTE
 // ==========================================
 
-// En-tête
 function buildHeader({ name, prefix, totalCmds, botName }) {
     const content = [
         `👤 ${sc('user')} : ${name}`,
@@ -43,7 +45,10 @@ function buildHeader({ name, prefix, totalCmds, botName }) {
     return boxMessage(botName || 'menu', content, '🤖');
 }
 
-// Sommaire numéroté
+// ==========================================
+// SOMMAIRE NUMÉROTÉ
+// ==========================================
+
 const num = (n) => String(n);
 
 function buildIndexText({ cats }) {
@@ -54,10 +59,75 @@ function buildIndexText({ cats }) {
     });
 
     return boxMessage('main menu', lines.join('\n'), '🗂️') +
-        `\n\n💡 ${sc('reply with the number')}`;
+        `\n\n💡 ${sc('reply with the number or use the selector below')}`;
 }
 
-// Commandes d'une catégorie
+// ==========================================
+// BOUTON DE SÉLECTION DES CATÉGORIES
+// ==========================================
+
+function buildMenuButtons(cats) {
+    const rows = [
+        {
+            id: 'MENU_CATEGORY_ALL',
+            title: '📚 ALL MENU',
+            description: 'Afficher toutes les commandes'
+        }
+    ];
+
+    cats.forEach((cat) => {
+        rows.push({
+            id: `MENU_CATEGORY_${cat}`,
+            title: `📂 ${cat}`,
+            description: `Afficher les commandes ${cat}`
+        });
+    });
+
+    return [{
+        name: 'single_select',
+        buttonParamsJson: JSON.stringify({
+            title: '🗂️ Select Category',
+            sections: [{
+                title: 'Kaya-MD Categories',
+                rows
+            }]
+        })
+    }];
+}
+
+// ==========================================
+// ENVOYER LE SÉLECTEUR
+// ==========================================
+
+async function sendMenuSelector(kaya, from, mek, entry) {
+    try {
+        const sent = await kaya.sendMessage(from, {
+            text: '👇 *Select a category to display its commands:*',
+            footer: 'Kaya-MD',
+            interactiveButtons: buildMenuButtons(entry.cats)
+        }, { quoted: mek });
+
+        if (sent?.key?.id) {
+            prune();
+
+            pending.set(sent.key.id, {
+                ...entry,
+                expires: Date.now() + TTL
+            });
+        }
+
+        return sent;
+
+    } catch (error) {
+        console.error('❌ Menu selector error:', error?.message || error);
+        return null;
+    }
+}
+
+// ==========================================
+// COMMANDES D'UNE CATÉGORIE
+// ==========================================
+
 function buildCategoryText({ cat, cmds = [], prefix }) {
     if (!cmds.length) return '';
 
@@ -69,6 +139,7 @@ function buildCategoryText({ cat, cmds = [], prefix }) {
 // ==========================================
 // LECTURE DES COMMANDES PAR CATÉGORIE
 // ==========================================
+
 async function loadCategories() {
     const commandsDir = path.join(process.cwd(), 'commands');
     const categories = {};
@@ -103,14 +174,16 @@ async function loadCategories() {
 // ==========================================
 // COMMANDE MENU
 // ==========================================
+
 export default {
     name: 'menu',
     category: 'General',
     description: 'Display the full list of commands.',
 
     // ======================================
-    // .menu -> envoie le sommaire
+    // .menu -> ENVOIE LE SOMMAIRE
     // ======================================
+
     async execute(kaya, mek, from, args, prefix) {
         try {
             const userId = mek.sender;
@@ -146,20 +219,24 @@ export default {
                 { quoted: mek }
             );
 
-            // Mémoriser uniquement l'identifiant exact du menu
+            const entry = {
+                cats,
+                categories,
+                prefix,
+                totalCmds,
+                botName,
+                from,
+                expires: Date.now() + TTL
+            };
+
             prune();
 
             if (sent?.key?.id) {
-                pending.set(sent.key.id, {
-                    cats,
-                    categories,
-                    prefix,
-                    totalCmds,
-                    botName,
-                    from,
-                    expires: Date.now() + TTL
-                });
+                pending.set(sent.key.id, entry);
             }
+
+            // Envoyer le sélecteur après le menu principal
+            await sendMenuSelector(kaya, from, mek, entry);
 
         } catch (err) {
             console.error('❌ Erreur dans menu.js :', err);
@@ -177,36 +254,42 @@ export default {
     // ======================================
     // RÉPONSE AU MENU
     // ======================================
+
     async handleReply(kaya, mek, from, body, ownerId) {
         try {
             const text = (body || '').trim();
 
-            if (!/^\d{1,3}$/.test(text)) return false;
+            // Accepter les numéros ou les identifiants du sélecteur
+            const isNumber = /^\d{1,3}$/.test(text);
+            const isCategorySelection = text.startsWith('MENU_CATEGORY_');
 
-            // Vérifier que le message est une réponse
+            if (!isNumber && !isCategorySelection) return false;
+
+            // ======================================
+            // VÉRIFIER LE MESSAGE AUQUEL ON RÉPOND
+            // ======================================
+
             const stanzaId =
                 mek.msg?.contextInfo?.stanzaId ||
                 mek.message?.extendedTextMessage?.contextInfo?.stanzaId;
 
             if (!stanzaId) return false;
 
-            // Retrouver uniquement le menu correspondant
             const entry = pending.get(stanzaId);
 
             if (!entry) return false;
 
-            // Vérifier l'expiration
             if (entry.expires < Date.now()) {
                 pending.delete(stanzaId);
                 return false;
             }
 
-            // Vérifier la conversation
             if (entry.from !== from) return false;
 
             // ======================================
             // PERMISSIONS
             // ======================================
+
             const sender = mek.sender;
             const isGroup = from.endsWith('@g.us');
 
@@ -238,9 +321,8 @@ export default {
             }
 
             // ======================================
-            // TRAITEMENT DU NUMÉRO
+            // RÉCUPÉRER LES DONNÉES
             // ======================================
-            const n = parseInt(text, 10);
 
             const {
                 cats,
@@ -252,10 +334,53 @@ export default {
 
             const name = mek.pushName || sender.split('@')[0];
 
+            let selectedCategory = null;
+            let showAll = false;
+
+            // ======================================
+            // TRAITEMENT DU CHOIX
+            // ======================================
+
+            if (isCategorySelection) {
+                const selected = text.replace('MENU_CATEGORY_', '');
+
+                if (selected === 'ALL') {
+                    showAll = true;
+                } else if (cats.includes(selected)) {
+                    selectedCategory = selected;
+                } else {
+                    return true;
+                }
+
+            } else {
+                const n = parseInt(text, 10);
+
+                if (n === 0) {
+                    showAll = true;
+
+                } else if (n >= 1 && n <= cats.length) {
+                    selectedCategory = cats[n - 1];
+
+                } else {
+                    await kaya.sendMessage(
+                        from,
+                        {
+                            text: `❌ Invalid number. Choose between 0 and ${cats.length}.`
+                        },
+                        { quoted: mek }
+                    );
+
+                    return true;
+                }
+            }
+
+            // ======================================
+            // CONSTRUIRE LE MENU
+            // ======================================
+
             let caption;
 
-            if (n === 0) {
-                // Menu complet
+            if (showAll) {
                 const all = cats
                     .map(cat =>
                         buildCategoryText({
@@ -274,32 +399,19 @@ export default {
                         botName
                     })}\n\n${all}`;
 
-            } else if (n >= 1 && n <= cats.length) {
-                // Menu d'une catégorie
-                const cat = cats[n - 1];
-
+            } else {
                 caption =
                     `${buildCategoryText({
-                        cat,
-                        cmds: categories[cat],
+                        cat: selectedCategory,
+                        cmds: categories[selectedCategory],
                         prefix
-                    })}\n\n↩️ ${sc('reply to the menu with another number')}`;
-
-            } else {
-                await kaya.sendMessage(
-                    from,
-                    {
-                        text: `❌ Invalid number. Choose between 0 and ${cats.length}.`
-                    },
-                    { quoted: mek }
-                );
-
-                return true;
+                    })}\n\n↩️ ${sc('reply to the menu with another number or use the selector')}`;
             }
 
             // ======================================
-            // ENVOI ET ENREGISTREMENT DU NOUVEAU MENU
+            // ENVOI DU MENU
             // ======================================
+
             const sent = await sendWithBotImage(
                 kaya,
                 from,
@@ -308,15 +420,19 @@ export default {
                 { quoted: mek }
             );
 
-            // Permettre de répondre aussi au nouveau menu
+            const newEntry = {
+                ...entry,
+                expires: Date.now() + TTL
+            };
+
             if (sent?.key?.id) {
                 prune();
 
-                pending.set(sent.key.id, {
-                    ...entry,
-                    expires: Date.now() + TTL
-                });
+                pending.set(sent.key.id, newEntry);
             }
+
+            // Afficher à nouveau le sélecteur
+            await sendMenuSelector(kaya, from, mek, newEntry);
 
             return true;
 
