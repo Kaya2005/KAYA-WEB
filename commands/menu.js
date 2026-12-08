@@ -96,35 +96,6 @@ function buildMenuButtons(cats) {
 }
 
 // ==========================================
-// ENVOYER LE SÉLECTEUR
-// ==========================================
-
-async function sendMenuSelector(kaya, from, mek, entry) {
-    try {
-        const sent = await kaya.sendMessage(from, {
-            text: '👇 *Select a category to display its commands:*',
-            footer: 'Kaya-MD',
-            interactiveButtons: buildMenuButtons(entry.cats)
-        }, { quoted: mek });
-
-        if (sent?.key?.id) {
-            prune();
-
-            pending.set(sent.key.id, {
-                ...entry,
-                expires: Date.now() + TTL
-            });
-        }
-
-        return sent;
-
-    } catch (error) {
-        console.error('❌ Menu selector error:', error?.message || error);
-        return null;
-    }
-}
-
-// ==========================================
 // COMMANDES D'UNE CATÉGORIE
 // ==========================================
 
@@ -211,14 +182,6 @@ export default {
                 `${buildHeader({ name, prefix, totalCmds, botName })}\n\n` +
                 `${buildIndexText({ cats })}`;
 
-            const sent = await sendWithBotImage(
-                kaya,
-                from,
-                ownerId,
-                { caption },
-                { quoted: mek }
-            );
-
             const entry = {
                 cats,
                 categories,
@@ -229,14 +192,23 @@ export default {
                 expires: Date.now() + TTL
             };
 
-            prune();
+            // MENU ET BOUTON DANS LE MÊME MESSAGE
+            const sent = await sendWithBotImage(
+                kaya,
+                from,
+                ownerId,
+                {
+                    caption,
+                    footer: 'Kaya-MD',
+                    interactiveButtons: buildMenuButtons(cats)
+                },
+                { quoted: mek }
+            );
 
             if (sent?.key?.id) {
+                prune();
                 pending.set(sent.key.id, entry);
             }
-
-            // Envoyer le sélecteur après le menu principal
-            await sendMenuSelector(kaya, from, mek, entry);
 
         } catch (err) {
             console.error('❌ Erreur dans menu.js :', err);
@@ -259,7 +231,6 @@ export default {
         try {
             const text = (body || '').trim();
 
-            // Accepter les numéros ou les identifiants du sélecteur
             const isNumber = /^\d{1,3}$/.test(text);
             const isCategorySelection = text.startsWith('MENU_CATEGORY_');
 
@@ -271,7 +242,10 @@ export default {
 
             const stanzaId =
                 mek.msg?.contextInfo?.stanzaId ||
-                mek.message?.extendedTextMessage?.contextInfo?.stanzaId;
+                mek.message?.extendedTextMessage?.contextInfo?.stanzaId ||
+                mek.message?.interactiveResponseMessage?.contextInfo?.stanzaId ||
+                mek.message?.templateButtonReplyMessage?.contextInfo?.stanzaId ||
+                mek.message?.buttonsResponseMessage?.contextInfo?.stanzaId;
 
             if (!stanzaId) return false;
 
@@ -409,14 +383,18 @@ export default {
             }
 
             // ======================================
-            // ENVOI DU MENU
+            // ENVOI DU MENU AVEC SON BOUTON
             // ======================================
 
             const sent = await sendWithBotImage(
                 kaya,
                 from,
                 ownerId,
-                { caption },
+                {
+                    caption,
+                    footer: 'Kaya-MD',
+                    interactiveButtons: buildMenuButtons(cats)
+                },
                 { quoted: mek }
             );
 
@@ -427,12 +405,8 @@ export default {
 
             if (sent?.key?.id) {
                 prune();
-
                 pending.set(sent.key.id, newEntry);
             }
-
-            // Afficher à nouveau le sélecteur
-            await sendMenuSelector(kaya, from, mek, newEntry);
 
             return true;
 
