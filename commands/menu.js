@@ -31,18 +31,16 @@ const sc = (str) =>
     );
 
 // ==========================================
-// BLOCS DE TEXTE
+// EN-TÊTE COMPACT
 // ==========================================
 
 function buildHeader({ name, prefix, totalCmds, botName }) {
-    const content = [
-        `👤 ${sc('user')} : ${name}`,
-        `🔰 ${sc('prefix')} : ${prefix || '-'}`,
-        `📚 ${sc('cmds')} : ${totalCmds}`,
-        `⚡ ${sc('version')} : v${BOT_VERSION}`
+    return [
+        `🤖 *${sc(botName || 'menu')}*`,
+        `👤 ${sc('user')}: ${name}`,
+        `🔰 ${sc('prefix')}: ${prefix || '-'}`,
+        `📚 ${sc('cmds')}: ${totalCmds}  |  ⚡ ${sc('version')}: v${BOT_VERSION}`
     ].join('\n');
-
-    return boxMessage(botName || 'menu', content, '🤖');
 }
 
 // ==========================================
@@ -58,12 +56,11 @@ function buildIndexText({ cats }) {
         lines.push(`${num(i + 1)} ❯ ${sc(`${cat} menu`)}`);
     });
 
-    return boxMessage('main menu', lines.join('\n'), '🗂️') +
-        `\n\n💡 ${sc('reply with the number or use the selector below')}`;
+    return `📂 *${sc('main menu')}*\n${lines.join('\n')}\n\n💡 ${sc('reply with the number or use the selector')}`;
 }
 
 // ==========================================
-// BOUTON DE SÉLECTION DES CATÉGORIES
+// BOUTON DU MENU PRINCIPAL UNIQUEMENT
 // ==========================================
 
 function buildMenuButtons(cats) {
@@ -152,7 +149,7 @@ export default {
     description: 'Display the full list of commands.',
 
     // ======================================
-    // .menu -> ENVOIE LE SOMMAIRE
+    // .menu -> MENU PRINCIPAL AVEC BOUTON
     // ======================================
 
     async execute(kaya, mek, from, args, prefix) {
@@ -179,7 +176,8 @@ export default {
             );
 
             const caption =
-                `${buildHeader({ name, prefix, totalCmds, botName })}\n\n` +
+                `${buildHeader({ name, prefix, totalCmds, botName })}\n` +
+                `────────────────\n` +
                 `${buildIndexText({ cats })}`;
 
             const entry = {
@@ -192,7 +190,7 @@ export default {
                 expires: Date.now() + TTL
             };
 
-            // MENU ET BOUTON DANS LE MÊME MESSAGE
+            // Le bouton est uniquement sur le menu principal
             const sent = await sendWithBotImage(
                 kaya,
                 from,
@@ -363,7 +361,7 @@ export default {
                             prefix
                         })
                     )
-                    .join('\n\n');
+                    .join('\n');
 
                 caption =
                     `${buildHeader({
@@ -374,30 +372,26 @@ export default {
                     })}\n\n${all}`;
 
             } else {
-                caption =
-                    `${buildCategoryText({
-                        cat: selectedCategory,
-                        cmds: categories[selectedCategory],
-                        prefix
-                    })}\n\n↩️ ${sc('reply to the menu with another number or use the selector')}`;
+                caption = buildCategoryText({
+                    cat: selectedCategory,
+                    cmds: categories[selectedCategory],
+                    prefix
+                });
             }
 
             // ======================================
-            // ENVOI DU MENU AVEC SON BOUTON
+            // ENVOI SANS BOUTON
             // ======================================
 
             const sent = await sendWithBotImage(
                 kaya,
                 from,
                 ownerId,
-                {
-                    caption,
-                    footer: 'Kaya-MD',
-                    interactiveButtons: buildMenuButtons(cats)
-                },
+                { caption },
                 { quoted: mek }
             );
 
+            // Garder la possibilité de répondre avec un numéro
             const newEntry = {
                 ...entry,
                 expires: Date.now() + TTL
