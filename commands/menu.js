@@ -7,7 +7,7 @@ import checkAdminOrOwner from '../setting/checkAdminOrOwner.js';
 import { toSmallCaps, boxMessage } from '../setting/theme.js';
 
 // ==========================================
-// ÉTAT : MENUS EN ATTENTE D'UNE RÉPONSE
+// MENUS EN ATTENTE
 // ==========================================
 
 const pending = new Map();
@@ -16,76 +16,71 @@ const TTL = 10 * 60 * 1000;
 function prune() {
     const now = Date.now();
 
-    for (const [k, v] of pending) {
-        if (v.expires < now) pending.delete(k);
+    for (const [key, value] of pending) {
+        if (value.expires < now) pending.delete(key);
     }
 }
 
 // ==========================================
-// SMALL CAPS SANS ACCENTS
-// ==========================================
-
-const sc = (str) =>
-    toSmallCaps(
-        String(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    );
-
-// ==========================================
-// EN-TÊTE COMPACT
+// EN-TÊTE DU MENU
 // ==========================================
 
 function buildHeader({ name, prefix, totalCmds, botName }) {
-    return [
-        `🤖 *${sc(botName || 'menu')}*`,
-        `👤 ${sc('user')}: ${name}`,
-        `🔰 ${sc('prefix')}: ${prefix || '-'}`,
-        `📚 ${sc('cmds')}: ${totalCmds}  |  ⚡ ${sc('version')}: v${BOT_VERSION}`
+    const content = [
+        `👤 ${toSmallCaps('user')} : ${name}`,
+        `🔰 ${toSmallCaps('prefix')} : ${prefix || '-'}`,
+        `📚 ${toSmallCaps('cmds')} : ${totalCmds}`,
+        `⚡ ${toSmallCaps('version')} : v${BOT_VERSION}`
     ].join('\n');
+
+    return boxMessage(botName || 'KAYA BOT', content, '🤖');
 }
 
 // ==========================================
-// SOMMAIRE NUMÉROTÉ
+// SOMMAIRE DES CATÉGORIES
 // ==========================================
-
-const num = (n) => String(n);
 
 function buildIndexText({ cats }) {
-    const lines = [`${num(0)} ❯ ${sc('all menu')}`];
+    const lines = [`0 ❯ ${toSmallCaps('all menu')}`];
 
-    cats.forEach((cat, i) => {
-        lines.push(`${num(i + 1)} ❯ ${sc(`${cat} menu`)}`);
+    cats.forEach((cat, index) => {
+        lines.push(`${index + 1} ❯ ${toSmallCaps(`${cat} menu`)}`);
     });
 
-    return `📂 *${sc('main menu')}*\n${lines.join('\n')}\n\n💡 ${sc('reply with the number or use the selector')}`;
+    return boxMessage(
+        'main menu',
+        lines.join('\n'),
+        '📂'
+    );
 }
 
 // ==========================================
-// BOUTON DU MENU PRINCIPAL UNIQUEMENT
+// BOUTON DU MENU PRINCIPAL
 // ==========================================
 
 function buildMenuButtons(cats) {
     const rows = [
         {
             id: 'MENU_CATEGORY_ALL',
-            title: '📚 ALL MENU',
-            description: 'Afficher toutes les commandes'
+            title: 'ALL MENU',
+            description: 'Display all commands'
         }
     ];
 
     cats.forEach((cat) => {
         rows.push({
             id: `MENU_CATEGORY_${cat}`,
-            title: `📂 ${cat}`,
-            description: `Afficher les commandes ${cat}`
+            title: cat,
+            description: `Display ${cat} commands`
         });
     });
 
     return [{
         name: 'single_select',
         buttonParamsJson: JSON.stringify({
-            title: '🗂️ Select Category',
+            title: 'Select Category',
             sections: [{
-                title: 'Kaya-MD Categories',
+                title: 'Kaya Bot Categories',
                 rows
             }]
         })
@@ -99,13 +94,19 @@ function buildMenuButtons(cats) {
 function buildCategoryText({ cat, cmds = [], prefix }) {
     if (!cmds.length) return '';
 
-    const lines = cmds.map(c => `❯ ${prefix}${c.toLowerCase()}`).join('\n');
+    const lines = cmds.map(command =>
+        `❯ ${prefix}${command.toLowerCase()}`
+    );
 
-    return boxMessage(`${cat} menu`, lines, '📂');
+    return boxMessage(
+        `${cat} menu`,
+        lines.join('\n'),
+        '📂'
+    );
 }
 
 // ==========================================
-// LECTURE DES COMMANDES PAR CATÉGORIE
+// CHARGEMENT DES CATÉGORIES
 // ==========================================
 
 async function loadCategories() {
@@ -114,25 +115,32 @@ async function loadCategories() {
 
     if (!fs.existsSync(commandsDir)) return categories;
 
-    const files = fs.readdirSync(commandsDir).filter(f => f.endsWith('.js'));
+    const files = fs.readdirSync(commandsDir)
+        .filter(file => file.endsWith('.js'));
 
     for (const file of files) {
         try {
-            const cmd = await import(`file://${path.join(commandsDir, file)}`);
+            const filePath = path.join(commandsDir, file);
+            const cmd = await import(`file://${filePath}`);
             const command = cmd.default || cmd;
 
             if (!command?.name) continue;
 
             const cat = (command.category || 'General').toUpperCase();
 
-            if (!categories[cat]) categories[cat] = [];
+            if (!categories[cat]) {
+                categories[cat] = [];
+            }
 
             if (!categories[cat].includes(command.name.toLowerCase())) {
                 categories[cat].push(command.name.toLowerCase());
             }
 
-        } catch (e) {
-            console.error(`Erreur lors du chargement de ${file} dans menu.js :`, e);
+        } catch (error) {
+            console.error(
+                `Erreur lors du chargement de ${file} dans menu.js :`,
+                error
+            );
         }
     }
 
@@ -149,7 +157,7 @@ export default {
     description: 'Display the full list of commands.',
 
     // ======================================
-    // .menu -> MENU PRINCIPAL AVEC BOUTON
+    // MENU PRINCIPAL AVEC BOUTON
     // ======================================
 
     async execute(kaya, mek, from, args, prefix) {
@@ -171,14 +179,20 @@ export default {
             );
 
             const totalCmds = Object.values(categories).reduce(
-                (a, b) => a + b.length,
+                (total, commands) => total + commands.length,
                 0
             );
 
-            const caption =
-                `${buildHeader({ name, prefix, totalCmds, botName })}\n` +
-                `────────────────\n` +
-                `${buildIndexText({ cats })}`;
+            const caption = [
+                buildHeader({
+                    name,
+                    prefix,
+                    totalCmds,
+                    botName
+                }),
+                '',
+                buildIndexText({ cats })
+            ].join('\n\n');
 
             const entry = {
                 cats,
@@ -190,7 +204,7 @@ export default {
                 expires: Date.now() + TTL
             };
 
-            // Le bouton est uniquement sur le menu principal
+            // Bouton uniquement sur le menu principal
             const sent = await sendWithBotImage(
                 kaya,
                 from,
@@ -208,13 +222,17 @@ export default {
                 pending.set(sent.key.id, entry);
             }
 
-        } catch (err) {
-            console.error('❌ Erreur dans menu.js :', err);
+        } catch (error) {
+            console.error('❌ Erreur dans menu.js :', error);
 
             await kaya.sendMessage(
                 from,
                 {
-                    text: '⚠️ An error occurred while generating the menu.'
+                    text: boxMessage(
+                        'error',
+                        'An error occurred while generating the menu.',
+                        '❌'
+                    )
                 },
                 { quoted: mek }
             );
@@ -235,7 +253,7 @@ export default {
             if (!isNumber && !isCategorySelection) return false;
 
             // ======================================
-            // VÉRIFIER LE MESSAGE AUQUEL ON RÉPOND
+            // IDENTIFIER LE MENU D'ORIGINE
             // ======================================
 
             const stanzaId =
@@ -293,7 +311,7 @@ export default {
             }
 
             // ======================================
-            // RÉCUPÉRER LES DONNÉES
+            // DONNÉES DU MENU
             // ======================================
 
             const {
@@ -304,13 +322,11 @@ export default {
                 botName
             } = entry;
 
-            const name = mek.pushName || sender.split('@')[0];
-
             let selectedCategory = null;
             let showAll = false;
 
             // ======================================
-            // TRAITEMENT DU CHOIX
+            // TRAITEMENT DE LA SÉLECTION
             // ======================================
 
             if (isCategorySelection) {
@@ -325,19 +341,23 @@ export default {
                 }
 
             } else {
-                const n = parseInt(text, 10);
+                const number = parseInt(text, 10);
 
-                if (n === 0) {
+                if (number === 0) {
                     showAll = true;
 
-                } else if (n >= 1 && n <= cats.length) {
-                    selectedCategory = cats[n - 1];
+                } else if (number >= 1 && number <= cats.length) {
+                    selectedCategory = cats[number - 1];
 
                 } else {
                     await kaya.sendMessage(
                         from,
                         {
-                            text: `❌ Invalid number. Choose between 0 and ${cats.length}.`
+                            text: boxMessage(
+                                'error',
+                                `Choose a number between 0 and ${cats.length}.`,
+                                '❌'
+                            )
                         },
                         { quoted: mek }
                     );
@@ -347,7 +367,7 @@ export default {
             }
 
             // ======================================
-            // CONSTRUIRE LE MENU
+            // CONSTRUIRE LE CONTENU
             // ======================================
 
             let caption;
@@ -361,15 +381,19 @@ export default {
                             prefix
                         })
                     )
-                    .join('\n');
+                    .filter(Boolean)
+                    .join('\n\n');
 
-                caption =
-                    `${buildHeader({
-                        name,
+                caption = [
+                    buildHeader({
+                        name: mek.pushName || sender.split('@')[0],
                         prefix,
                         totalCmds,
                         botName
-                    })}\n\n${all}`;
+                    }),
+                    '',
+                    all
+                ].join('\n\n');
 
             } else {
                 caption = buildCategoryText({
@@ -391,7 +415,7 @@ export default {
                 { quoted: mek }
             );
 
-            // Garder la possibilité de répondre avec un numéro
+            // Garder la possibilité de répondre par numéro
             const newEntry = {
                 ...entry,
                 expires: Date.now() + TTL
