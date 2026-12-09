@@ -75,22 +75,21 @@ function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
 
 // ==========================================
 // BOUTON DU MENU PRINCIPAL UNIQUEMENT
+// SANS DESCRIPTION
 // ==========================================
 
 function buildMenuButtons(cats) {
     const rows = [
         {
             id: 'MENU_CATEGORY_ALL',
-            title: 'ALL MENU',
-            description: 'Display all commands'
+            title: 'ALL MENU'
         }
     ];
 
     cats.forEach((cat) => {
         rows.push({
             id: `MENU_CATEGORY_${cat}`,
-            title: cat,
-            description: `Display ${cat} commands`
+            title: cat
         });
     });
 
