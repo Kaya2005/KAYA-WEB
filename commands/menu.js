@@ -42,10 +42,10 @@ function toBoldSerif(str) {
 function buildOwnerInfo({ name, prefix, totalCmds }) {
     return [
         `> ╭────↯`,
-         `>  ➠ *𝙾𝚆𝙽𝙴𝚁:* ${name}`,
-         `>  ➠ *𝙿𝚁𝙴𝙵𝙸𝚇:* ${prefix || 'Sans préfixe'}`,
-         `>  ➠ *𝙲𝙼𝙳𝚂:* ${totalCmds}`,
-         `>  ➠ *𝚅𝙴𝚁𝚂𝙸𝙾𝙽:* v${BOT_VERSION}`,
+        `> ➠ *𝙾𝚆𝙽𝙴𝚁:* ${name}`,
+        `> ➠ *𝙿𝚁𝙴𝙵𝙸𝚇:* ${prefix || 'Sans préfixe'}`,
+        `> ➠ *𝙲𝙼𝙳𝚂:* ${totalCmds}`,
+        `> ➠ *𝚅𝙴𝚁𝚂𝙸𝙾𝙽:* v${BOT_VERSION}`,
         `> ╰────↯`
     ].join('\n');
 }
