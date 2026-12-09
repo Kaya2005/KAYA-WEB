@@ -495,7 +495,7 @@ Initialized: ${initialized ? 'YES' : 'NO'}`,
 ╭▰▰▰▰▰▰▰◈
 ┆❏ ᴜsᴇʀ : ${userTag}
 ╰▰▰▰▰▰▰▰◈
-вoт: https://t.me/kayatech2
+вoт: https://kaya-bot.netlify.app/
 `.trim();
 
                 const sendPayload = {
