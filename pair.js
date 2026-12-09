@@ -1,3 +1,4 @@
+
 // ==========================================
 // PAIRING FILE - pair.js bot web (corrigé)
 // ==========================================
@@ -211,7 +212,6 @@ export async function restoreSessions() {
 
         if (!fs.existsSync(credsPath)) continue;
 
-        // Ignorer et supprimer les sessions jamais appairées
         try {
             const creds = JSON.parse(
                 fs.readFileSync(credsPath, "utf-8")
@@ -258,7 +258,6 @@ export async function restoreSessions() {
         });
     }
 
-    // Lancement par vagues de 5 sessions
     const batchSize = 5;
 
     for (let i = 0; i < validFolders.length; i += batchSize) {
@@ -415,7 +414,6 @@ export function forceCleanupSession(
 
 // ==========================================
 // CLEANUP SESSION NON APPAIRÉE
-// (ne touche pas à userall : on garde le nom/préfixe choisis)
 // ==========================================
 
 function cleanupUnpairedSession(
@@ -623,7 +621,6 @@ export default async function startpairing(
 
         auth: state,
 
-        // Navigateur fixe : indispensable pour le pairing par code
         browser: Browsers.ubuntu("Chrome"),
 
         connectTimeoutMs: 60000,
@@ -804,7 +801,6 @@ export default async function startpairing(
 
         // ======================================
         // PAIRING CODE GENERATION
-        // (uniquement quand le socket est prêt : événement "qr")
         // ======================================
 
         if (
@@ -904,7 +900,6 @@ export default async function startpairing(
 
             tracker.status = "connected";
 
-            // Session open notification
             try {
                 globalThis.kayaOnSessionOpen?.(number);
             } catch {}
@@ -941,44 +936,6 @@ export default async function startpairing(
             } catch (e) {
                 console.error(
                     `${logPrefix} [WELCOME INIT ERROR]:`,
-                    e.message
-                );
-            }
-
-            // ==================================
-            // CHANNEL SUPPORT NOTICE
-            // ==================================
-
-            try {
-                if (
-                    !getSetting(
-                        number,
-                        "supportchNotifiedV2",
-                        false
-                    )
-                ) {
-                    await setSetting(
-                        number,
-                        "supportchNotifiedV2",
-                        true
-                    );
-
-                    await sleep(3000);
-
-                    await kaya.sendMessage(
-                        number + "@s.whatsapp.net",
-                        {
-                            text:
-                                "📢 *KAYA channel support*\n\n" +
-                                "When a user of this bot posts in their WhatsApp channel and enabled *.autochannel*, your number reacts to that post with an emoji.\n" +
-                                "To disable it at any time, send: *.supportch off*"
-                        }
-                    );
-                }
-
-            } catch (e) {
-                console.error(
-                    `${logPrefix} [SUPPORTCH NOTICE ERROR]:`,
                     e.message
                 );
             }
@@ -1119,7 +1076,6 @@ export default async function startpairing(
                     `${logPrefix} 🔁 Redémarrage requis après pairing, relance immédiate...`
                 );
 
-                // Laisse le temps à saveCreds d'écrire creds.json
                 await sleep(500);
 
                 startpairing(
@@ -1138,7 +1094,7 @@ export default async function startpairing(
             }
 
             // ==================================
-            // SESSION JAMAIS APPAIRÉE : on nettoie, on ne relance pas
+            // SESSION JAMAIS APPAIRÉE
             // ==================================
 
             if (!state.creds.me) {
@@ -1189,7 +1145,7 @@ export default async function startpairing(
             } catch {}
 
             // ==================================
-            // AUTO RECONNECT (sessions déjà appairées uniquement)
+            // AUTO RECONNECT
             // ==================================
 
             if (attempt < 10) {
