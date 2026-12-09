@@ -241,9 +241,9 @@ function stopTimers(){
 }
 
 function applyDiceColor(colorIndex){
- const c=COLORS[colorIndex]??COLORS[0];
- const d=DARK[colorIndex]??DARK[0];
- const g=GLOW[colorIndex]??GLOW[0];
+ const c=COLORS[colorIndex]!==undefined?COLORS[colorIndex]:COLORS[0];
+ const d=DARK[colorIndex]!==undefined?DARK[colorIndex]:DARK[0];
+ const g=GLOW[colorIndex]!==undefined?GLOW[colorIndex]:GLOW[0];
  diceEl.style.setProperty('--dice-color',c);
  diceEl.style.setProperty('--dice-dark',d);
  diceEl.style.setProperty('--dice-glow',g);
@@ -284,7 +284,7 @@ function resetGame(){
  rolling=false;
  over=false;
  diceEl.textContent='⚀';
- applyDiceColor(players[0]?.color??0);
+ applyDiceColor(players[0]?players[0].color:0);
  statusEl.textContent='La partie commence !';
  diceText.innerHTML='<b>VOTRE TOUR</b><br>Touchez le dé pour lancer 🎲';
  update();
@@ -361,13 +361,13 @@ function pawnBaseCoord(player,index){
 function pawnCellKey(player,index){
  const p=players[player];
  const step=p.pawns[index];
- if(step===-1)return `base-${player}-${index}`;
+ if(step===-1)return 'base-'+player+'-'+index;
  if(step>=52){
-  const [lx,ly]=LANES[p.color][step-52];
-  return `lane-${lx}-${ly}`;
+  const lanePos=LANES[p.color][step-52];
+  return 'lane-'+lanePos[0]+'-'+lanePos[1];
  }
- const [tx,ty]=TRACK[(START[p.color]+step)%52];
- return `track-${tx}-${ty}`;
+ const trackPos=TRACK[(START[p.color]+step)%52];
+ return 'track-'+trackPos[0]+'-'+trackPos[1];
 }
 
 function getAllPawnRenderItems(){
@@ -393,9 +393,10 @@ function getAllPawnRenderItems(){
     x=basePos.x;
     y=basePos.y;
    }else{
-    const cellPos=item.step>=52
-     ?cellCenter(...LANES[item.color][item.step-52])
-     :cellCenter(...TRACK[(START[item.color]+item.step)%52]);
+    const target=item.step>=52
+     ?LANES[item.color][item.step-52]
+     :TRACK[(START[item.color]+item.step)%52];
+    const cellPos=cellCenter(target[0],target[1]);
 
     if(count===1){
      x=cellPos.x;
@@ -414,13 +415,12 @@ function getAllPawnRenderItems(){
     }
    }
 
-   items.push({
-    ...item,
+   items.push(Object.assign({},item,{
     x,
     y,
     scale,
     highlight:item.pi===current&&valid.includes(item.index)
-   });
+   }));
   });
  });
 
@@ -509,7 +509,6 @@ function drawBoard(){
   });
  });
 
- // Centre d'arrivée
  const c=cellCenter(7,7);
  const half=UNIT*1.5;
  const triangles=[
@@ -532,7 +531,6 @@ function drawBoard(){
   ctx.stroke();
  });
 
- // Dessiner les pions (les surlignés en dernier pour rester faciles à toucher)
  const items=getAllPawnRenderItems();
  items.sort((a,b)=>Number(a.highlight)-Number(b.highlight));
  items.forEach(item=>{
@@ -542,7 +540,7 @@ function drawBoard(){
 
 function update(){
  const activePlayer=players[current];
- applyDiceColor(activePlayer?.color??0);
+ applyDiceColor(activePlayer?activePlayer.color:0);
 
  scoreEl.innerHTML='';
  players.forEach((p,i)=>{
@@ -552,12 +550,12 @@ function update(){
   dot.className='dot';
   dot.style.background=COLORS[p.color];
   el.appendChild(dot);
-  const label=(p.cpu?`${NAMES[p.color]} CPU`:NAMES[p.color])+` ${p.finished}/4`;
+  const label=(p.cpu?NAMES[p.color]+' CPU':NAMES[p.color])+' '+p.finished+'/4';
   el.appendChild(document.createTextNode(label));
   scoreEl.appendChild(el);
  });
 
- if(over||rolling||activePlayer?.cpu||dice!==0){
+ if(over||rolling||(activePlayer&&activePlayer.cpu)||dice!==0){
   diceEl.className=rolling?'rolling':'locked';
  }else{
   diceEl.className='ready';
@@ -597,7 +595,7 @@ function finishDiceRoll(finalValue){
  if(sixStreak>=3){
   const p=players[current];
   valid=[];
-  statusEl.textContent='⚠️ Trois 6 d’affilée ! Tour annulé pour '+(p.cpu?NAMES[p.color]:NAMES[p.color])+'.';
+  statusEl.textContent='⚠️ Trois 6 d’affilée ! Tour annulé pour '+NAMES[p.color]+'.';
   diceText.innerHTML='<b>TROIS 6 !</b><br>Changement de joueur...';
   update();
 
@@ -777,7 +775,7 @@ function nextTurn(extra){
 }
 
 function cpuTurn(){
- if(over||!players[current]?.cpu)return;
+ if(over||!(players[current]&&players[current].cpu))return;
 
  cpuTimer=setTimeout(()=>{
   if(!over&&players[current].cpu&&dice===0)cpuRoll();
