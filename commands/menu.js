@@ -22,35 +22,45 @@ function prune() {
 }
 
 // ==========================================
+// TEXTE EN GRAS STYLISÉ
+// ==========================================
+
+function toBoldSerif(str) {
+    const normal = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const bold = '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗';
+
+    return String(str).split('').map(char => {
+        const index = normal.indexOf(char);
+        return index === -1 ? char : bold[index];
+    }).join('');
+}
+
+// ==========================================
 // CONSTRUCTION DU MENU PRINCIPAL
 // ==========================================
 
 function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
-    const details = [
-        `👤 ${toSmallCaps('user')} : ${name}`,
-        `🔰 ${toSmallCaps('prefix')} : ${prefix || '-'}`,
-        `📚 ${toSmallCaps('cmds')} : ${totalCmds}`,
-        `⚡ ${toSmallCaps('version')} : v${BOT_VERSION}`
+    const lines = [
+        `*${toBoldSerif(botName || 'KAYA BOT')}*`,
+        `   ─────────`,
+        `👤 ${toSmallCaps('user')} : ${toBoldSerif(name)} 🗿`,
+        '',
+        ` ${toSmallCaps('prefix')} : ${prefix || '-'} | ${toSmallCaps('cmds')} : ${totalCmds} | ${toSmallCaps('version')} : v${BOT_VERSION}`,
+        '',
+        `   ─────────`,
+        `       📂 ${toSmallCaps('main menu')}`,
+        `0 ➠ ${toSmallCaps('all menu')}`
     ];
 
-    const categories = [
-        `📂 ${toSmallCaps('main menu')}`,
-        ...cats.map((cat, index) =>
-            `${index + 1} ➠ ${toSmallCaps(`${cat} menu`)}`
-        )
-    ];
+    cats.forEach((cat, index) => {
+        lines.push(`${index + 1} ➠ ${toSmallCaps(`${cat} menu`)}`);
+    });
 
-    categories.splice(1, 0, `0 ➠ ${toSmallCaps('all menu')}`);
+    lines.push('');
+    lines.push(`Reply with a number (0-${cats.length}) .`);
+    lines.push('─────────');
 
-    const content = [
-        ...details,
-        '',
-        ...categories,
-        '',
-        `Reply with a number (0-${cats.length}) .`
-    ].join('\n');
-
-    return boxMessage(botName || 'KAYA BOT', content, '').trimStart();
+    return lines.join('\n');
 }
 
 // ==========================================
@@ -213,7 +223,7 @@ export default {
                 ownerId,
                 {
                     caption,
-                    footer: 'Kaya-MD',
+                    footer: '\u200B',
                     interactiveButtons: buildMenuButtons(cats)
                 },
                 { quoted: mek }
@@ -383,16 +393,13 @@ export default {
                     .join('\n\n');
 
                 caption = [
-                    boxMessage(
-                        botName || 'KAYA BOT',
-                        [
-                            `👤 ${toSmallCaps('user')} : ${mek.pushName || sender.split('@')[0]}`,
-                            `🔰 ${toSmallCaps('prefix')} : ${prefix || '-'}`,
-                            `📚 ${toSmallCaps('cmds')} : ${totalCmds}`,
-                            `⚡ ${toSmallCaps('version')} : v${BOT_VERSION}`
-                        ].join('\n'),
-                        ''
-                    ).trimStart(),
+                    buildMainMenu({
+                        name: mek.pushName || sender.split('@')[0],
+                        prefix,
+                        totalCmds,
+                        botName,
+                        cats: []
+                    }).split('\n─────────')[0],
                     '',
                     all
                 ].join('\n');
@@ -406,14 +413,17 @@ export default {
             }
 
             // ======================================
-            // ENVOI SANS BOUTON
+            // ENVOI SANS BOUTON ET SANS FOOTER
             // ======================================
 
             const sent = await sendWithBotImage(
                 kaya,
                 from,
                 ownerId,
-                { caption },
+                {
+                    caption,
+                    footer: '\u200B'
+                },
                 { quoted: mek }
             );
 
