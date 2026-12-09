@@ -36,18 +36,29 @@ function toBoldSerif(str) {
 }
 
 // ==========================================
+// INFORMATIONS DU BOT
+// ==========================================
+
+function buildOwnerInfo({ name, prefix, totalCmds }) {
+    return [
+        `> ╭────↯`,
+        `> │ ➠ *𝙾𝚆𝙽𝙴𝚁:* ${name}`,
+        `> │ ➠ *𝙿𝚁𝙴𝙵𝙸𝚇:* ${prefix || 'Sans préfixe'}`,
+        `> │ ➠ *𝙲𝙼𝙳𝚂:* ${totalCmds}`,
+        `> │ ➠ *𝚅𝙴𝚁𝚂𝙸𝙾𝙽:* v${BOT_VERSION}`,
+        `> ╰────↯`
+    ].join('\n');
+}
+
+// ==========================================
 // CONSTRUCTION DU MENU PRINCIPAL
 // ==========================================
 
 function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
     const lines = [
         `*${toBoldSerif(botName || 'KAYA BOT')}*`,
-        `   ─────────`,
-        `👤 ${toSmallCaps('user')} : ${toBoldSerif(name)} 🗿`,
+        buildOwnerInfo({ name, prefix, totalCmds }),
         '',
-        ` ${toSmallCaps('prefix')} : ${prefix || '-'} | ${toSmallCaps('cmds')} : ${totalCmds} | ${toSmallCaps('version')} : v${BOT_VERSION}`,
-        '',
-        `   ─────────`,
         `       📂 ${toSmallCaps('main menu')}`,
         `0 ➠ ${toSmallCaps('all menu')}`
     ];
@@ -58,7 +69,6 @@ function buildMainMenu({ name, prefix, totalCmds, botName, cats }) {
 
     lines.push('');
     lines.push(`Reply with a number (0-${cats.length}) .`);
-    lines.push('─────────');
 
     return lines.join('\n');
 }
@@ -393,13 +403,12 @@ export default {
                     .join('\n\n');
 
                 caption = [
-                    buildMainMenu({
+                    `*${toBoldSerif(botName || 'KAYA BOT')}*`,
+                    buildOwnerInfo({
                         name: mek.pushName || sender.split('@')[0],
                         prefix,
-                        totalCmds,
-                        botName,
-                        cats: []
-                    }).split('\n─────────')[0],
+                        totalCmds
+                    }),
                     '',
                     all
                 ].join('\n');
