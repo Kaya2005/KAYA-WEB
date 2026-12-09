@@ -1,10 +1,17 @@
 
 import { generateWAMessageFromContent } from '@whiskeysockets/baileys';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 
 // ==========================================
 // KAYA BOT V4 - KAYA CHESS
+// Moteur officiel : chess.js
 // ==========================================
+
+const require = createRequire(import.meta.url);
+const CHESS_ENGINE_PATH = require.resolve('chess.js');
+const CHESS_ENGINE = fs.readFileSync(CHESS_ENGINE_PATH, 'utf8');
 
 const CHESS_HTML = String.raw`<!DOCTYPE html>
 <html lang="fr">
@@ -12,6 +19,7 @@ const CHESS_HTML = String.raw`<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>KAYA CHESS</title>
+
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{
@@ -26,25 +34,25 @@ body{
  border-radius:16px;padding:11px;margin-bottom:10px;
  box-shadow:0 5px 18px #0003
 }
-h3{font-size:17px;margin:5px 0 14px}
+h3{font-size:16px;margin:5px 0 14px}
 button{
  border:0;border-radius:11px;padding:11px 14px;
- font-weight:800;font-size:12px;color:white;
+ font-weight:800;font-size:11px;color:white;
  background:#34435e;margin:4px;cursor:pointer
 }
 button:active{transform:scale(.96)}
 .gold{background:#f2b52d;color:#252018}
 #menuButtons{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 #menuButtons button{min-height:44px}
-.hint{font-size:11px;line-height:1.5;color:#9ba8bd;margin:12px 4px 2px}
+.hint{font-size:10px;line-height:1.6;color:#9ba8bd;margin:12px 4px 2px}
 #game{display:none}
-#players{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:9px}
+#players{display:flex;justify-content:center;gap:7px;flex-wrap:wrap;margin-bottom:9px}
 .player{
  background:#303c52;padding:8px 12px;border-radius:9px;
- font-size:11px;font-weight:bold;border:2px solid transparent
+ font-size:10px;font-weight:bold;border:2px solid transparent
 }
 .player.active{border-color:#ffd166;background:#3b4860}
-#status{font-size:12px;color:#f3d68d;min-height:22px;line-height:1.5}
+#status{font-size:12px;color:#f3d68d;min-height:24px;line-height:1.5}
 #boardWrap{
  width:100%;max-width:520px;margin:10px auto;
  padding:5px;background:#d8c19c;border-radius:13px;
@@ -52,18 +60,19 @@ button:active{transform:scale(.96)}
 }
 #board{
  display:grid;grid-template-columns:repeat(8,1fr);
- width:100%;aspect-ratio:1/1;overflow:hidden;border-radius:5px
+ width:100%;aspect-ratio:1/1;overflow:hidden;border-radius:5px;
+ user-select:none
 }
 .square{
  position:relative;display:flex;align-items:center;
  justify-content:center;aspect-ratio:1/1;
- font-size:clamp(26px,8vw,47px);cursor:pointer;
- user-select:none
+ font-size:clamp(27px,8.5vw,49px);cursor:pointer
 }
 .light{background:#f0d9b5}
 .dark{background:#b58863}
 .square.selected{background:#e9d34b!important}
-.square.last{box-shadow:inset 0 0 0 4px #e8cf4a}
+.square.last{box-shadow:inset 0 0 0 3px #e8cf4a}
+.square.check{background:#e65b5b!important}
 .piece{
  line-height:1;font-family:"Segoe UI Symbol","DejaVu Sans",serif;
  pointer-events:none;filter:drop-shadow(0 2px 1px #0005)
@@ -84,19 +93,22 @@ button:active{transform:scale(.96)}
 }
 #moves{
  text-align:left;font-size:11px;color:#ffd166;
- line-height:1.7;max-height:85px;overflow:auto;
+ line-height:1.8;max-height:115px;overflow:auto;
  white-space:pre-wrap
 }
 .actions{display:flex;justify-content:center;flex-wrap:wrap;gap:4px}
-.actions button{padding:10px 12px}
+.actions button{padding:10px 9px;flex:1}
 #promotion{
  display:none;gap:6px;justify-content:center;flex-wrap:wrap;
- margin:8px 0
+ margin:8px 0;padding:10px;background:#26334a;border-radius:12px
 }
-#promotion button{font-size:25px;min-width:48px}
-.footer{font-size:10px;color:#8794a9;margin-top:8px}
+#promotion button{font-size:27px;min-width:48px}
+#promotionText{width:100%;font-size:11px;color:#ffd166}
+#thinking{font-size:10px;color:#9ba8bd;min-height:15px;margin-top:5px}
+.footer{font-size:9px;color:#8794a9;margin-top:8px}
 </style>
 </head>
+
 <body>
 
 <div class="header">
@@ -105,24 +117,27 @@ button:active{transform:scale(.96)}
 </div>
 
 <div id="menu" class="panel">
- <h3>Choisis ton mode de jeu</h3>
+ <h3>CHOISIS TON MODE DE JEU</h3>
  <div id="menuButtons">
-  <button class="gold" onclick="startGame('cpu')">🤖 CONTRE CPU</button>
-  <button onclick="startGame('pvp')">👥 2 JOUEURS</button>
+  <button class="gold" id="cpuMode">🤖 CONTRE CPU</button>
+  <button id="pvpMode">👥 2 JOUEURS</button>
  </div>
  <div class="hint">
-  Touche une pièce, puis sa case de destination.<br>
-  Les déplacements possibles sont indiqués sur le plateau.
+  Déplace les pièces en touchant une pièce puis sa destination.<br>
+  Les coups impossibles sont automatiquement refusés.<br>
+  Toutes les règles classiques sont appliquées.
  </div>
 </div>
 
 <div id="game">
+
  <div class="panel">
   <div id="players">
    <div class="player active" id="whitePlayer">♔ BLANCS</div>
    <div class="player" id="blackPlayer">♚ NOIRS</div>
   </div>
   <div id="status">Les Blancs commencent.</div>
+  <div id="thinking"></div>
  </div>
 
  <div id="boardWrap">
@@ -130,10 +145,11 @@ button:active{transform:scale(.96)}
  </div>
 
  <div id="promotion">
-  <button onclick="promote('q')">♕</button>
-  <button onclick="promote('r')">♖</button>
-  <button onclick="promote('b')">♗</button>
-  <button onclick="promote('n')">♘</button>
+  <div id="promotionText">CHOISIS TA PIÈCE</div>
+  <button data-promotion="q">♕</button>
+  <button data-promotion="r">♖</button>
+  <button data-promotion="b">♗</button>
+  <button data-promotion="n">♘</button>
  </div>
 
  <div class="panel">
@@ -144,462 +160,245 @@ button:active{transform:scale(.96)}
  </div>
 
  <div class="actions">
-  <button onclick="undo()">↩️ ANNULER</button>
-  <button onclick="newGame()">🔄 RECOMMENCER</button>
-  <button onclick="backMenu()">☰ MENU</button>
+  <button id="undo">↩️ ANNULER</button>
+  <button id="restart">🔄 RECOMMENCER</button>
+  <button id="menuBack">☰ MENU</button>
  </div>
 
  <div class="footer">
-  KAYA CHESS V1 • Échecs classiques
+  KAYA CHESS V2 • RÈGLES OFFICIELLES
  </div>
 </div>
 
+<!-- CHESS_ENGINE -->
+
 <script>
+(() => {
+'use strict';
+
+// ==========================================
+// INITIALISATION DU MOTEUR
+// ==========================================
+
+const Chess=ChessLibrary.Chess;
+const chess=new Chess();
+
 const boardEl=document.getElementById('board');
+const statusEl=document.getElementById('status');
+const movesEl=document.getElementById('moves');
+const thinkingEl=document.getElementById('thinking');
+const promotionEl=document.getElementById('promotion');
 
 const GLYPHS={
  wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',
  bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'
 };
 
-let board=[];
-let turn='w';
+let mode='pvp';
 let selected=null;
 let targets=[];
-let history=[];
-let snapshots=[];
-let mode='pvp';
-let over=false;
 let pendingPromotion=null;
+let cpuTimer=null;
 let lastMove=null;
-let castling={K:true,Q:true,k:true,q:true};
-let enPassant=null;
+let gameEnded=false;
 
-function initialBoard(){
- return [
-  ['br','bn','bb','bq','bk','bb','bn','br'],
-  ['bp','bp','bp','bp','bp','bp','bp','bp'],
-  [null,null,null,null,null,null,null,null],
-  [null,null,null,null,null,null,null,null],
-  [null,null,null,null,null,null,null,null],
-  [null,null,null,null,null,null,null,null],
-  ['wp','wp','wp','wp','wp','wp','wp','wp'],
-  ['wr','wn','wb','wq','wk','wb','wn','wr']
- ];
-}
+// ==========================================
+// MENU
+// ==========================================
 
 function startGame(type){
  mode=type;
  document.getElementById('menu').style.display='none';
  document.getElementById('game').style.display='block';
- newGame();
+ restartGame();
 }
 
 function backMenu(){
+ clearTimeout(cpuTimer);
  document.getElementById('game').style.display='none';
  document.getElementById('menu').style.display='block';
 }
 
-function snapshot(){
- return {
-  board:JSON.parse(JSON.stringify(board)),
-  turn,
-  castling:{...castling},
-  enPassant,
-  lastMove:lastMove?{...lastMove}:null,
-  history:[...history]
- };
-}
+function restartGame(){
+ clearTimeout(cpuTimer);
 
-function restore(s){
- board=JSON.parse(JSON.stringify(s.board));
- turn=s.turn;
- castling={...s.castling};
- enPassant=s.enPassant;
- lastMove=s.lastMove;
- history=[...s.history];
+ chess.reset();
+
  selected=null;
  targets=[];
  pendingPromotion=null;
- over=false;
- render();
-}
-
-function newGame(){
- board=initialBoard();
- turn='w';
- selected=null;
- targets=[];
- history=[];
- snapshots=[];
- castling={K:true,Q:true,k:true,q:true};
- enPassant=null;
  lastMove=null;
- over=false;
- pendingPromotion=null;
+ gameEnded=false;
+
+ promotionEl.style.display='none';
+ thinkingEl.textContent='';
+
  render();
 }
 
-function inside(r,c){
- return r>=0&&r<8&&c>=0&&c<8;
+// ==========================================
+// COORDONNÉES
+// ==========================================
+
+function squareName(row,col){
+ return 'abcdefgh'[col]+(8-row);
 }
 
-function colorAt(r,c){
- return board[r][c]?board[r][c][0]:null;
-}
-
-function attacked(r,c,by){
- // Pions
- const pawnRow=r+(by==='w'?1:-1);
- for(const dc of [-1,1]){
-  if(inside(pawnRow,c+dc)&&board[pawnRow][c+dc]===by+'p')return true;
- }
-
- // Cavaliers
- for(const [dr,dc] of [
-  [-2,-1],[-2,1],[-1,-2],[-1,2],
-  [1,-2],[1,2],[2,-1],[2,1]
- ]){
-  const rr=r+dr,cc=c+dc;
-  if(inside(rr,cc)&&board[rr][cc]===by+'n')return true;
- }
-
- // Roi
- for(let dr=-1;dr<=1;dr++){
-  for(let dc=-1;dc<=1;dc++){
-   if(!dr&&!dc)continue;
-   const rr=r+dr,cc=c+dc;
-   if(inside(rr,cc)&&board[rr][cc]===by+'k')return true;
-  }
- }
-
- // Tours, fous et dames
- const dirs=[
-  [-1,0],[1,0],[0,-1],[0,1],
-  [-1,-1],[-1,1],[1,-1],[1,1]
- ];
-
- for(let i=0;i<8;i++){
-  const [dr,dc]=dirs[i];
-  let rr=r+dr,cc=c+dc,dist=1;
-
-  while(inside(rr,cc)){
-   const p=board[rr][cc];
-
-   if(p){
-    if(p[0]===by){
-     const type=p[1];
-     if(type==='q'||(i<4&&type==='r')||(i>=4&&type==='b')){
-      return true;
-     }
-     if(dist===1&&type==='k')return true;
-    }
-    break;
-   }
-
-   rr+=dr;
-   cc+=dc;
-   dist++;
-  }
- }
-
- return false;
-}
-
-function kingPosition(color){
- for(let r=0;r<8;r++){
-  for(let c=0;c<8;c++){
-   if(board[r][c]===color+'k')return [r,c];
-  }
- }
- return null;
-}
-
-function inCheck(color){
- const k=kingPosition(color);
- return k?attacked(k[0],k[1],color==='w'?'b':'w'):false;
-}
-
-function pseudoMoves(r,c){
- const p=board[r][c];
- if(!p)return [];
-
- const color=p[0],type=p[1],out=[];
- const add=(rr,cc,extra={})=>{
-  if(!inside(rr,cc))return;
-  if(colorAt(rr,cc)===color)return;
-  if(board[rr][cc]&&board[rr][cc][1]==='k')return;
-  out.push({from:[r,c],to:[rr,cc],...extra});
+function coordinates(square){
+ return {
+  row:8-Number(square[1]),
+  col:square.charCodeAt(0)-97
  };
-
- if(type==='p'){
-  const dir=color==='w'?-1:1;
-  const start=color==='w'?6:1;
-  const promotion=color==='w'?0:7;
-
-  if(inside(r+dir,c)&&!board[r+dir][c]){
-   add(r+dir,c,{promotion:r+dir===promotion});
-
-   if(r===start&&!board[r+2*dir][c]){
-    add(r+2*dir,c,{double:true});
-   }
-  }
-
-  for(const dc of [-1,1]){
-   const rr=r+dir,cc=c+dc;
-
-   if(!inside(rr,cc))continue;
-
-   if(colorAt(rr,cc)=== (color==='w'?'b':'w')){
-    add(rr,cc,{promotion:rr===promotion});
-   }else if(enPassant&&enPassant[0]===rr&&enPassant[1]===cc){
-    out.push({from:[r,c],to:[rr,cc],ep:true});
-   }
-  }
- }
-
- if(type==='n'){
-  for(const [dr,dc] of [
-   [-2,-1],[-2,1],[-1,-2],[-1,2],
-   [1,-2],[1,2],[2,-1],[2,1]
-  ])add(r+dr,c+dc);
- }
-
- if(type==='k'){
-  for(let dr=-1;dr<=1;dr++){
-   for(let dc=-1;dc<=1;dc++){
-    if(dr||dc)add(r+dr,c+dc);
-   }
-  }
-
-  const enemy=color==='w'?'b':'w';
-  const home=color==='w'?7:0;
-
-  if(r===home&&c===4&&!inCheck(color)){
-   const kingSide=color==='w'?'K':'k';
-   const queenSide=color==='w'?'Q':'q';
-
-   if(castling[kingSide]&&board[home][7]===color+'r'&&
-      !board[home][5]&&!board[home][6]&&
-      !attacked(home,5,enemy)&&!attacked(home,6,enemy)){
-    out.push({from:[r,c],to:[home,6],castle:'K'});
-   }
-
-   if(castling[queenSide]&&board[home][0]===color+'r'&&
-      !board[home][1]&&!board[home][2]&&!board[home][3]&&
-      !attacked(home,3,enemy)&&!attacked(home,2,enemy)){
-    out.push({from:[r,c],to:[home,2],castle:'Q'});
-   }
-  }
- }
-
- if(type==='r'||type==='b'||type==='q'){
-  const dirs=[];
-
-  if(type!=='b')dirs.push([-1,0],[1,0],[0,-1],[0,1]);
-  if(type!=='r')dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
-
-  for(const [dr,dc] of dirs){
-   let rr=r+dr,cc=c+dc;
-
-   while(inside(rr,cc)){
-    if(colorAt(rr,cc)===color)break;
-    add(rr,cc);
-    if(board[rr][cc])break;
-    rr+=dr;
-    cc+=dc;
-   }
-  }
- }
-
- return out;
 }
 
-function applyMove(m){
- const [r,c]=m.from;
- const [rr,cc]=m.to;
- const piece=board[r][c];
- const captured=board[rr][cc];
-
- board[r][c]=null;
- board[rr][cc]=piece;
-
- if(m.ep){
-  board[rr+(piece[0]==='w'?1:-1)][cc]=null;
- }
-
- if(m.castle){
-  if(cc===6){
-   board[rr][5]=board[rr][7];
-   board[rr][7]=null;
-  }else{
-   board[rr][3]=board[rr][0];
-   board[rr][0]=null;
-  }
- }
-
- if(m.promotion){
-  board[rr][cc]=piece[0]+(m.promote||'q');
- }
-
- if(piece==='wk'){castling.K=false;castling.Q=false;}
- if(piece==='bk'){castling.k=false;castling.q=false;}
-
- if(piece==='wr'&&r===7&&c===7)castling.K=false;
- if(piece==='wr'&&r===7&&c===0)castling.Q=false;
- if(piece==='br'&&r===0&&c===7)castling.k=false;
- if(piece==='br'&&r===0&&c===0)castling.q=false;
-
- if(captured==='wr'&&rr===7&&cc===7)castling.K=false;
- if(captured==='wr'&&rr===7&&cc===0)castling.Q=false;
- if(captured==='br'&&rr===0&&cc===7)castling.k=false;
- if(captured==='br'&&rr===0&&cc===0)castling.q=false;
-
- enPassant=null;
-
- if(piece[1]==='p'&&Math.abs(rr-r)===2){
-  enPassant=[(rr+r)/2,c];
- }
-
- lastMove={from:[r,c],to:[rr,cc]};
-}
-
-function legalMoves(r,c){
- const p=board[r][c];
- if(!p)return [];
-
- const color=p[0];
- const candidates=pseudoMoves(r,c);
- const result=[];
-
- for(const m of candidates){
-  const old=snapshot();
-
-  applyMove(m);
-
-  if(!inCheck(color))result.push(m);
-
-  restoreRaw(old);
- }
-
- return result;
-}
-
-function restoreRaw(s){
- board=JSON.parse(JSON.stringify(s.board));
- turn=s.turn;
- castling={...s.castling};
- enPassant=s.enPassant;
- lastMove=s.lastMove;
- history=[...s.history];
-}
-
-function allLegal(color){
- const out=[];
-
- for(let r=0;r<8;r++){
-  for(let c=0;c<8;c++){
-   if(colorAt(r,c)===color){
-    out.push(...legalMoves(r,c));
-   }
-  }
- }
-
- return out;
-}
-
-function finishStatus(){
- const moves=allLegal(turn);
-
- if(!moves.length){
-  over=true;
-  document.getElementById('status').textContent=
-   inCheck(turn)
-    ? '♚ ÉCHEC ET MAT ! '+(turn==='w'?'Les Noirs':'Les Blancs')+' gagnent.'
-    : 'PARTIE NULLE : PAT !';
-  return;
- }
-
- document.getElementById('status').textContent=
-  (turn==='w'?'♔ Aux Blancs de jouer':'♚ Aux Noirs de jouer')+
-  (inCheck(turn)?' — ÉCHEC !':'');
-}
+// ==========================================
+// AFFICHAGE DU PLATEAU
+// ==========================================
 
 function render(){
  boardEl.innerHTML='';
 
- for(let r=0;r<8;r++){
-  for(let c=0;c<8;c++){
-   const sq=document.createElement('div');
-   sq.className='square '+((r+c)%2?'dark':'light');
+ const position=chess.board();
+ const turn=chess.turn();
+ const history=chess.history({verbose:true});
 
-   if(selected&&selected[0]===r&&selected[1]===c){
-    sq.classList.add('selected');
+ lastMove=history.length?history[history.length-1]:null;
+
+ const checkedKing=chess.isCheck()
+  ?findKingSquare(turn)
+  :null;
+
+ for(let row=0;row<8;row++){
+  for(let col=0;col<8;col++){
+
+   const name=squareName(row,col);
+   const piece=position[row][col];
+
+   const square=document.createElement('div');
+
+   square.className='square '+(
+    (row+col)%2?'dark':'light'
+   );
+
+   if(selected===name){
+    square.classList.add('selected');
    }
 
    if(lastMove&&(
-    (lastMove.from[0]===r&&lastMove.from[1]===c)||
-    (lastMove.to[0]===r&&lastMove.to[1]===c)
-   ))sq.classList.add('last');
+    lastMove.from===name||lastMove.to===name
+   )){
+    square.classList.add('last');
+   }
 
-   const target=targets.find(m=>m.to[0]===r&&m.to[1]===c);
+   if(checkedKing===name){
+    square.classList.add('check');
+   }
+
+   const target=targets.find(m=>m.to===name);
 
    if(target){
     const mark=document.createElement('div');
-    mark.className=board[r][c]?'capture':'dot';
-    sq.appendChild(mark);
+    mark.className=piece?'capture':'dot';
+    square.appendChild(mark);
    }
 
-   if(board[r][c]){
-    const piece=document.createElement('span');
-    piece.className='piece '+(board[r][c][0]==='w'?'whitePiece':'blackPiece');
-    piece.textContent=GLYPHS[board[r][c]];
-    sq.appendChild(piece);
+   if(piece){
+    const span=document.createElement('span');
+
+    span.className='piece '+(
+     piece.color==='w'?'whitePiece':'blackPiece'
+    );
+
+    span.textContent=GLYPHS[piece.color+piece.type];
+    square.appendChild(span);
    }
 
-   if(c===0||r===7){
+   if(col===0||row===7){
     const coord=document.createElement('span');
     coord.className='coord';
-    coord.textContent=c===0?8-r:'abcdefgh'[c];
-    sq.appendChild(coord);
+    coord.textContent=col===0?8-row:'abcdefgh'[col];
+    square.appendChild(coord);
    }
 
-   sq.onclick=()=>clickSquare(r,c);
-   boardEl.appendChild(sq);
+   square.addEventListener('click',()=>{
+    clickSquare(name);
+   });
+
+   boardEl.appendChild(square);
   }
  }
 
- document.getElementById('whitePlayer').classList.toggle('active',turn==='w');
- document.getElementById('blackPlayer').classList.toggle('active',turn==='b');
+ document.getElementById('whitePlayer')
+  .classList.toggle('active',turn==='w'&&!gameEnded);
 
- document.getElementById('moves').textContent=
-  history.length?history.join('\n'):'Aucun coup joué.';
+ document.getElementById('blackPlayer')
+  .classList.toggle('active',turn==='b'&&!gameEnded);
 
- finishStatus();
+ updateHistory();
+ updateStatus();
 }
 
-function clickSquare(r,c){
- if(over||pendingPromotion)return;
- if(mode==='cpu'&&turn==='b')return;
+function findKingSquare(color){
+ const position=chess.board();
 
+ for(let r=0;r<8;r++){
+  for(let c=0;c<8;c++){
+   const p=position[r][c];
+
+   if(p&&p.type==='k'&&p.color===color){
+    return squareName(r,c);
+   }
+  }
+ }
+
+ return null;
+}
+
+// ==========================================
+// COUPS LÉGAUX
+// ==========================================
+
+function legalMovesFrom(square){
+ return chess.moves({
+  square,
+  verbose:true
+ });
+}
+
+function clickSquare(square){
+ if(gameEnded||pendingPromotion)return;
+
+ if(mode==='cpu'&&chess.turn()==='b')return;
+
+ const piece=chess.get(square);
+
+ // Si une pièce est déjà sélectionnée
  if(selected){
-  const options=targets.filter(m=>m.to[0]===r&&m.to[1]===c);
 
-  if(options.length){
-   if(options.some(m=>m.promotion)){
-    pendingPromotion=options[0];
-    document.getElementById('promotion').style.display='flex';
+  const possible=targets.filter(m=>m.to===square);
+
+  if(possible.length){
+
+   // Promotion : choix obligatoire
+   if(possible.some(m=>m.promotion)){
+    pendingPromotion={
+     from:selected,
+     to:square
+    };
+
+    promotionEl.style.display='flex';
     return;
    }
 
-   playMove(options[0]);
+   makeMove(selected,square);
    return;
   }
  }
 
- if(colorAt(r,c)===turn){
-  selected=[r,c];
-  targets=legalMoves(r,c);
+ // Sélection d'une pièce de la bonne couleur
+ if(piece&&piece.color===chess.turn()){
+  selected=square;
+  targets=legalMovesFrom(square);
  }else{
   selected=null;
   targets=[];
@@ -608,85 +407,294 @@ function clickSquare(r,c){
  render();
 }
 
-function promote(type){
- if(!pendingPromotion)return;
+// ==========================================
+// PROMOTION
+// ==========================================
 
- pendingPromotion.promote=type;
- document.getElementById('promotion').style.display='none';
+promotionEl.querySelectorAll('[data-promotion]').forEach(button=>{
+ button.addEventListener('click',()=>{
+  if(!pendingPromotion)return;
 
- const m=pendingPromotion;
- pendingPromotion=null;
- playMove(m);
-}
+  const type=button.dataset.promotion;
 
-function playMove(m){
- snapshots.push(snapshot());
+  const move=pendingPromotion;
 
- const piece=board[m.from[0]][m.from[1]];
- const target=board[m.to[0]][m.to[1]];
+  pendingPromotion=null;
+  promotionEl.style.display='none';
 
- applyMove(m);
+  makeMove(move.from,move.to,type);
+ });
+});
 
- const names={p:'',n:'C',b:'F',r:'T',q:'D',k:'R'};
- const from='abcdefgh'[m.from[1]]+(8-m.from[0]);
- const to='abcdefgh'[m.to[1]]+(8-m.to[0]);
+// ==========================================
+// JOUER UN COUP
+// ==========================================
 
- history.push(
-  (history.length+1)+'. '+names[piece[1]]+from+
-  (target||m.ep?'x':'-')+to+
-  (m.promote?'='+m.promote.toUpperCase():'')
- );
+function makeMove(from,to,promotion){
+ try{
+  const result=chess.move({
+   from,
+   to,
+   ...(promotion?{promotion}: {})
+  });
 
- turn=turn==='w'?'b':'w';
- selected=null;
- targets=[];
- render();
+  if(!result)return;
 
- if(!over&&mode==='cpu'&&turn==='b'){
-  setTimeout(cpuMove,550);
+  selected=null;
+  targets=[];
+  pendingPromotion=null;
+  promotionEl.style.display='none';
+
+  render();
+
+  if(!chess.isGameOver()&&mode==='cpu'&&chess.turn()==='b'){
+   thinkingEl.textContent='🤖 Le CPU réfléchit...';
+   cpuTimer=setTimeout(cpuMove,650);
+  }
+
+ }catch(error){
+  console.error('[KAYA CHESS MOVE]',error);
+  selected=null;
+  targets=[];
+  render();
  }
 }
 
-// IA simple : privilégie les prises et les coups centraux.
+// ==========================================
+// IA
+// ==========================================
+
 function cpuMove(){
- if(over||turn!=='b')return;
+ if(gameEnded||mode!=='cpu'||chess.turn()!=='b')return;
 
- const moves=allLegal('b');
- if(!moves.length)return;
+ const moves=chess.moves({verbose:true});
 
- moves.sort((a,b)=>{
-  const va=board[a.to[0]][a.to[1]];
-  const vb=board[b.to[0]][b.to[1]];
-  const score=p=>p?({p:1,n:3,b:3,r:5,q:9,k:100}[p[1]]):0;
-  return score(vb)-score(va);
- });
+ if(!moves.length){
+  render();
+  return;
+ }
 
- const best=moves.slice(0,Math.min(4,moves.length));
- const move=best[Math.floor(Math.random()*best.length)];
+ const values={
+  p:100,
+  n:320,
+  b:330,
+  r:500,
+  q:900,
+  k:20000
+ };
 
- playMove(move);
+ function evaluate(move){
+  let score=0;
+
+  // Favoriser les captures
+  if(move.captured){
+   score+=values[move.captured]||0;
+   score-=(values[move.piece]||0)*0.05;
+  }
+
+  // Promotion
+  if(move.promotion){
+   score+=values[move.promotion]||0;
+  }
+
+  // Favoriser le contrôle du centre
+  const file=move.to.charCodeAt(0)-97;
+  const rank=Number(move.to[1])-1;
+
+  const centerDistance=
+   Math.abs(3.5-file)+Math.abs(3.5-rank);
+
+  score+=(7-centerDistance)*2;
+
+  return score;
+ }
+
+ moves.sort((a,b)=>evaluate(b)-evaluate(a));
+
+ // Choisir parmi les meilleurs coups légaux
+ const top=moves.slice(0,Math.min(4,moves.length));
+ const chosen=top[Math.floor(Math.random()*top.length)];
+
+ try{
+  chess.move({
+   from:chosen.from,
+   to:chosen.to,
+   promotion:chosen.promotion||'q'
+  });
+ }catch(error){
+  console.error('[KAYA CHESS CPU]',error);
+ }
+
+ thinkingEl.textContent='';
+ selected=null;
+ targets=[];
+ render();
 }
+
+// ==========================================
+// ÉTAT DE LA PARTIE
+// ==========================================
+
+function updateStatus(){
+ const turn=chess.turn();
+ const side=turn==='w'?'Les Blancs':'Les Noirs';
+
+ if(chess.isCheckmate()){
+  gameEnded=true;
+
+  const winner=turn==='w'?'Les Noirs':'Les Blancs';
+
+  statusEl.textContent='🏆 ÉCHEC ET MAT ! '+winner+' gagnent.';
+  thinkingEl.textContent='Partie terminée.';
+  return;
+ }
+
+ if(chess.isStalemate()){
+  gameEnded=true;
+  statusEl.textContent='🤝 PARTIE NULLE : PAT !';
+  thinkingEl.textContent='Aucun coup légal possible.';
+  return;
+ }
+
+ if(chess.isThreefoldRepetition()){
+  gameEnded=true;
+  statusEl.textContent='🤝 PARTIE NULLE : RÉPÉTITION !';
+  thinkingEl.textContent='Position répétée trois fois.';
+  return;
+ }
+
+ if(chess.isInsufficientMaterial()){
+  gameEnded=true;
+  statusEl.textContent='🤝 PARTIE NULLE : MATÉRIEL INSUFFISANT !';
+  thinkingEl.textContent='Impossible de mater avec le matériel restant.';
+  return;
+ }
+
+ if(chess.isDraw()){
+  gameEnded=true;
+  statusEl.textContent='🤝 PARTIE NULLE !';
+  thinkingEl.textContent='Règle de nullité appliquée.';
+  return;
+ }
+
+ statusEl.textContent=
+  (turn==='w'?'♔ ':'♚ ')+side+' jouent.'+
+  (chess.isCheck()?' ⚠️ ÉCHEC !':'');
+
+ if(mode==='cpu'&&turn==='b'){
+  thinkingEl.textContent='🤖 Le CPU réfléchit...';
+ }else{
+  thinkingEl.textContent='';
+ }
+}
+
+// ==========================================
+// HISTORIQUE
+// ==========================================
+
+function updateHistory(){
+ const history=chess.history();
+
+ if(!history.length){
+  movesEl.textContent='Aucun coup joué.';
+  return;
+ }
+
+ const lines=[];
+
+ for(let i=0;i<history.length;i+=2){
+  const number=Math.floor(i/2)+1;
+  const white=history[i]||'';
+  const black=history[i+1]||'';
+
+  lines.push(number+'. '+white+'   '+black);
+ }
+
+ movesEl.textContent=lines.join('\n');
+ movesEl.scrollTop=movesEl.scrollHeight;
+}
+
+// ==========================================
+// ANNULER UN COUP
+// ==========================================
 
 function undo(){
- if(!snapshots.length)return;
+ if(gameEnded&&chess.history().length===0)return;
 
- const previous=snapshots.pop();
- restore(previous);
+ clearTimeout(cpuTimer);
+ thinkingEl.textContent='';
 
- if(mode==='cpu'&&turn==='b'&&snapshots.length){
-  const before=snapshots.pop();
-  restore(before);
+ if(!chess.history().length)return;
+
+ if(mode==='cpu'){
+  // Si c'est au CPU de jouer, annuler le coup humain.
+  if(chess.turn()==='b'){
+   chess.undo();
+  }else{
+   // Si le CPU a répondu, annuler les deux coups.
+   chess.undo();
+   if(chess.history().length)chess.undo();
+  }
+ }else{
+  chess.undo();
  }
 
  selected=null;
  targets=[];
+ pendingPromotion=null;
+ gameEnded=false;
+ promotionEl.style.display='none';
+
  render();
 }
 
-newGame();
+// ==========================================
+// ÉVÉNEMENTS
+// ==========================================
+
+document.getElementById('cpuMode').addEventListener('click',()=>{
+ startGame('cpu');
+});
+
+document.getElementById('pvpMode').addEventListener('click',()=>{
+ startGame('pvp');
+});
+
+document.getElementById('restart').addEventListener('click',restartGame);
+document.getElementById('undo').addEventListener('click',undo);
+document.getElementById('menuBack').addEventListener('click',backMenu);
+
+render();
+
+})();
 </script>
+
 </body>
 </html>`;
+
+
+// ==========================================
+// INJECTER LE MOTEUR CHESS.JS DANS LE HTML
+// ==========================================
+
+const ENGINE_SCRIPT = `
+<script>
+const ChessLibrary = (() => {
+ const module = { exports: {} };
+ const exports = module.exports;
+
+ ${CHESS_ENGINE}
+
+ return module.exports;
+})();
+</script>
+`;
+
+const FINAL_CHESS_HTML = CHESS_HTML.replace(
+ '<!-- CHESS_ENGINE -->',
+ ENGINE_SCRIPT
+);
+
 
 // ==========================================
 // WHATSAPP HTML SENDER
@@ -731,6 +739,7 @@ async function sendChessHTML(sock,jid,html){
  });
 }
 
+
 // ==========================================
 // KAYA BOT COMMAND
 // ==========================================
@@ -738,17 +747,17 @@ async function sendChessHTML(sock,jid,html){
 export default {
  name:'chess',
  aliases:['echecs','échecs'],
- description:'Jeu d’échecs interactif',
+ description:'Jeu d’échecs classique avec règles officielles',
  category:'Games',
 
  async execute(kaya,mek,from,args,prefix){
   try{
-   await sendChessHTML(kaya,from,CHESS_HTML);
+   await sendChessHTML(kaya,from,FINAL_CHESS_HTML);
   }catch(error){
-   console.error('[CHESS ERROR]',error);
+   console.error('[KAYA CHESS ERROR]',error);
 
    await kaya.sendMessage(from,{
-    text:'❌ Impossible de lancer KAYA CHESS.'
+    text:'❌ Impossible de lancer KAYA CHESS. Vérifie que chess.js est installé.'
    },{quoted:mek});
   }
  }
