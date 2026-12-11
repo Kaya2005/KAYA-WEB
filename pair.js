@@ -1,6 +1,6 @@
 
 // ==========================================
-// PAIRING FILE - pair.js bot web (corrigé)
+// PAIRING FILE - pair.js bot web
 // ==========================================
 
 import {
@@ -299,6 +299,10 @@ export async function restoreSessions() {
 const rentbotTracker = new Map();
 
 globalThis.kayaSessions = rentbotTracker;
+
+// Empêche plusieurs activations pendant le même démarrage
+// Ce Set est automatiquement réinitialisé au redémarrage du bot.
+const welcomeActivatedThisRun = new Set();
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -905,17 +909,12 @@ export default async function startpairing(
             } catch {}
 
             // ==================================
-            // WELCOME INITIALIZATION
+            // WELCOME ALL AUTO ACTIVATION
             // ==================================
 
             try {
-                const initialized = getSetting(
-                    number,
-                    "welcomeInitialized",
-                    false
-                );
+                if (!welcomeActivatedThisRun.has(number)) {
 
-                if (!initialized) {
                     await setSetting(
                         number,
                         "welcomeInitialized",
@@ -928,14 +927,16 @@ export default async function startpairing(
                         "on"
                     );
 
+                    welcomeActivatedThisRun.add(number);
+
                     console.log(
-                        `${logPrefix} [WELCOME INIT] Première initialisation automatique : welcomeAll = ON`
+                        `${logPrefix} [WELCOME AUTO] Welcome ALL activé automatiquement après le démarrage.`
                     );
                 }
 
             } catch (e) {
                 console.error(
-                    `${logPrefix} [WELCOME INIT ERROR]:`,
+                    `${logPrefix} [WELCOME AUTO ERROR]:`,
                     e.message
                 );
             }
