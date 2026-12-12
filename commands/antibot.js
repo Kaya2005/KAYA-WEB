@@ -9,6 +9,12 @@ import { boxMessage, errorBox, successBox, usageBox } from '../setting/theme.js'
 import { getString } from '../setting/language.js';
 
 // ==========================================
+// DELAY FUNCTION
+// ==========================================
+
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// ==========================================
 // REPLY MANAGER
 // ==========================================
 
@@ -44,7 +50,6 @@ function getStanzaId(mek) {
 // STATUS MANAGER
 // ==========================================
 
-// Get the current AntiBot settings for this group.
 function getAntiBotStatus(ownerId, groupId) {
     const isEnabled = getSetting(ownerId, 'antibot', false, groupId);
     const mode = getSetting(ownerId, 'antibotMode', 'warn', groupId);
@@ -133,7 +138,6 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Show the current status.
             if (action === 'status') {
                 const content =
                     `• *STATUS :* ${isEnabled ? '🟢 Enabled' : '🔴 Disabled'}\n` +
@@ -144,7 +148,6 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Disable AntiBot protection.
             if (action === 'off') {
                 setSetting(ownerId, 'antibot', false, groupId);
 
@@ -157,7 +160,6 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Enable AntiBot with the selected protection mode.
             const newMode = action === 'on' ? 'warn' : action;
 
             setSetting(ownerId, 'antibot', true, groupId);
@@ -199,7 +201,6 @@ export default {
 
             const text = (body || '').trim();
 
-            // Only accept the six available menu options.
             if (!['1', '2', '3', '4', '5', '6'].includes(text)) {
                 return false;
             }
@@ -225,10 +226,6 @@ export default {
                 return false;
             }
 
-            // ======================================
-            // APPLY SELECTED OPTION
-            // ======================================
-
             const groupId = from.split('@')[0];
 
             const { isEnabled, mode } = getAntiBotStatus(
@@ -236,10 +233,9 @@ export default {
                 groupId
             );
 
-            // Menu is intentionally NOT deleted here.
-            // It remains usable until its TTL expires.
+            // Menu remains usable until TTL expires.
 
-            // Enable AntiBot using WARN mode.
+            // ENABLE WARN
             if (text === '1' || text === '3') {
                 const newMode = 'warn';
 
@@ -268,7 +264,7 @@ export default {
                 return true;
             }
 
-            // Enable DELETE mode.
+            // ENABLE DELETE
             if (text === '2') {
                 if (isEnabled && mode === 'delete') {
                     await kaya.sendMessage(from, {
@@ -295,7 +291,7 @@ export default {
                 return true;
             }
 
-            // Enable KICK mode.
+            // ENABLE KICK
             if (text === '4') {
                 if (isEnabled && mode === 'kick') {
                     await kaya.sendMessage(from, {
@@ -322,7 +318,7 @@ export default {
                 return true;
             }
 
-            // Disable AntiBot protection.
+            // DISABLE
             if (text === '5') {
                 if (!isEnabled) {
                     await kaya.sendMessage(from, {
@@ -349,7 +345,7 @@ export default {
                 return true;
             }
 
-            // Refresh the current status.
+            // REFRESH STATUS
             if (text === '6') {
                 const { isEnabled: enabled, mode: currentMode } =
                     getAntiBotStatus(ownerId, groupId);
@@ -417,7 +413,7 @@ export default {
 
             if (isBotId || isProtocol) {
 
-                // Delete the detected message after a short delay.
+                // DELETE DETECTED MESSAGE
                 await delay(500);
 
                 await kaya.sendMessage(from, {
@@ -430,7 +426,7 @@ export default {
                     p => p.id === sender
                 );
 
-                // Group admins are exempt from AntiBot actions.
+                // ADMINS EXEMPT
                 if (participant?.admin || participant?.isSuperAdmin) return;
 
                 // ======================================
@@ -472,7 +468,7 @@ export default {
                         groupId
                     );
 
-                    // Remove the user after four warnings.
+                    // REMOVE AFTER FOUR WARNINGS
                     if (newWarns >= 4) {
                         await delay(1200);
 
