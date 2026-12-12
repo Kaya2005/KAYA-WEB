@@ -5,9 +5,20 @@
 // ==========================================
 
 import { getSetting, setSetting } from '../setting.js';
-import { boxMessage, errorBox, successBox, usageBox } from '../setting/theme.js';
+import {
+    boxMessage,
+    errorBox,
+    successBox,
+    usageBox
+} from '../setting/theme.js';
 import { getString } from '../setting/language.js';
 import checkAdminOrOwner from '../setting/checkAdminOrOwner.js';
+
+// ==========================================
+// DELAY
+// ==========================================
+
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // ==========================================
 // REPLY MANAGER
@@ -45,19 +56,15 @@ function getStanzaId(mek) {
 // ACTION MAPPING
 // ==========================================
 
-// Accept English and French command aliases.
 const actionMap = {
-    // Enable protection
     on: 'on',
     oui: 'on',
     yes: 'on',
 
-    // Disable protection
     off: 'off',
     non: 'off',
     no: 'off',
 
-    // Protection modes
     delete: 'delete',
     supprimer: 'delete',
 
@@ -67,7 +74,6 @@ const actionMap = {
     kick: 'kick',
     expulser: 'kick',
 
-    // Display status
     status: 'status',
     statut: 'status'
 };
@@ -76,7 +82,6 @@ const actionMap = {
 // STATUS MANAGER
 // ==========================================
 
-// Get the current AntiLink settings for this group.
 function getAntiLinkStatus(ownerId, groupId) {
     const isEnabled = getSetting(
         ownerId,
@@ -171,7 +176,6 @@ export default {
             const rawAction = args[0].toLowerCase();
             const action = actionMap[rawAction];
 
-            // Show the menu when the action is unknown.
             if (!action) {
                 return await kaya.sendMessage(from, {
                     text: usageBox(
@@ -182,7 +186,10 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Display the current protection status.
+            // ======================================
+            // STATUS
+            // ======================================
+
             if (action === 'status') {
                 const content =
                     `• *STATUS :* ${isEnabled ? '🟢 Enabled' : '🔴 Disabled'}\n` +
@@ -197,7 +204,10 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Disable AntiLink protection.
+            // ======================================
+            // DISABLE
+            // ======================================
+
             if (action === 'off') {
                 setSetting(ownerId, 'antilink', false, groupId);
 
@@ -210,7 +220,10 @@ export default {
                 }, { quoted: mek });
             }
 
-            // Enable protection with the selected mode.
+            // ======================================
+            // ENABLE / CHANGE MODE
+            // ======================================
+
             const newMode = action === 'on' ? 'warn' : action;
 
             setSetting(ownerId, 'antilink', true, groupId);
@@ -252,12 +265,10 @@ export default {
         try {
             const text = (body || '').trim();
 
-            // Only accept the six available menu options.
             if (!['1', '2', '3', '4', '5', '6'].includes(text)) {
                 return false;
             }
 
-            // Remove expired sessions.
             prune();
 
             const stanzaId = getStanzaId(mek);
@@ -326,11 +337,9 @@ export default {
                 groupId
             );
 
-            // IMPORTANT:
-            // Do not delete the menu after a successful selection.
-            // This allows the same menu to be reused for 10 minutes.
+            // Menu remains reusable for 10 minutes.
 
-            // Enable AntiLink using WARN mode.
+            // Enable WARN mode.
             if (text === '1' || text === '3') {
                 const newMode = 'warn';
 
@@ -413,7 +422,7 @@ export default {
                 return true;
             }
 
-            // Disable AntiLink protection.
+            // Disable AntiLink.
             if (text === '5') {
                 if (!isEnabled) {
                     await kaya.sendMessage(from, {
@@ -440,10 +449,12 @@ export default {
                 return true;
             }
 
-            // Refresh the current protection status.
+            // Refresh status.
             if (text === '6') {
-                const { isEnabled: enabled, mode: currentMode } =
-                    getAntiLinkStatus(ownerId, groupId);
+                const {
+                    isEnabled: enabled,
+                    mode: currentMode
+                } = getAntiLinkStatus(ownerId, groupId);
 
                 const content =
                     `• *STATUS :* ${enabled ? '🟢 Enabled' : '🔴 Disabled'}\n` +
@@ -503,8 +514,12 @@ export default {
 
             const metadata = await kaya.groupMetadata(from).catch(() => null);
 
+            const sender = mek.sender || mek.key?.participant;
+
             const participant = metadata?.participants?.find(
-                p => p.id === mek.sender
+                p => p.id === sender ||
+                     p.phoneNumber === sender ||
+                     p.lid === sender
             );
 
             // Group admins are exempt from AntiLink actions.
@@ -529,7 +544,7 @@ export default {
 
                 await kaya.groupParticipantsUpdate(
                     from,
-                    [mek.sender],
+                    [sender],
                     'remove'
                 );
 
@@ -540,16 +555,16 @@ export default {
             } else if (mode === 'warn') {
                 const currentWarns = getSetting(
                     ownerId,
-                    `warn_${mek.sender}`,
+                    `warn_${sender}`,
                     0,
                     groupId
                 );
 
-                const newWarns = currentWarns + 1;
+                const newWarns = Number(currentWarns) + 1;
 
                 setSetting(
                     ownerId,
-                    `warn_${mek.sender}`,
+                    `warn_${sender}`,
                     newWarns,
                     groupId
                 );
@@ -560,18 +575,18 @@ export default {
 
                     await kaya.groupParticipantsUpdate(
                         from,
-                        [mek.sender],
+                        [sender],
                         'remove'
                     );
 
                     await kaya.sendMessage(from, {
-                        text: `🚫 @${mek.sender.split('@')[0]} *${getString(ownerId, 'antiLinkWarnKickMsg')}*`,
-                        mentions: [mek.sender]
+                        text: `🚫 @${sender.split('@')[0]} *${getString(ownerId, 'antiLinkWarnKickMsg')}*`,
+                        mentions: [sender]
                     });
 
                     setSetting(
                         ownerId,
-                        `warn_${mek.sender}`,
+                        `warn_${sender}`,
                         0,
                         groupId
                     );
@@ -580,9 +595,9 @@ export default {
                     await kaya.sendMessage(from, {
                         text:
                             `⚠️ *${getString(ownerId, 'antiLinkAlertTitle')}*\n` +
-                            `• *${getString(ownerId, 'antiLinkUserLabel')} :* @${mek.sender.split('@')[0]}\n` +
+                            `• *${getString(ownerId, 'antiLinkUserLabel')} :* @${sender.split('@')[0]}\n` +
                             `• *${getString(ownerId, 'antiLinkWarnLabel')} :* ${newWarns}/4`,
-                        mentions: [mek.sender]
+                        mentions: [sender]
                     });
                 }
             }
