@@ -300,10 +300,6 @@ const rentbotTracker = new Map();
 
 globalThis.kayaSessions = rentbotTracker;
 
-// Empêche plusieurs activations pendant le même démarrage
-// Ce Set est automatiquement réinitialisé au redémarrage du bot.
-const welcomeActivatedThisRun = new Set();
-
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ==========================================
@@ -909,11 +905,22 @@ export default async function startpairing(
             } catch {}
 
             // ==================================
-            // WELCOME ALL AUTO ACTIVATION
+            // WELCOME ALL - FIRST CONNECTION ONLY
             // ==================================
 
             try {
-                if (!welcomeActivatedThisRun.has(number)) {
+                const welcomeInitialized = getSetting(
+                    number,
+                    "welcomeInitialized",
+                    false
+                );
+
+                if (!welcomeInitialized) {
+                    await setSetting(
+                        number,
+                        "welcomeAll",
+                        "on"
+                    );
 
                     await setSetting(
                         number,
@@ -921,16 +928,13 @@ export default async function startpairing(
                         true
                     );
 
-                    await setSetting(
-                        number,
-                        "welcomeAll",
-                        "on"
+                    console.log(
+                        `${logPrefix} [WELCOME AUTO] Welcome ALL activé pour la première connexion.`
                     );
 
-                    welcomeActivatedThisRun.add(number);
-
+                } else {
                     console.log(
-                        `${logPrefix} [WELCOME AUTO] Welcome ALL activé automatiquement après le démarrage.`
+                        `${logPrefix} [WELCOME AUTO] Première activation déjà effectuée. État conservé.`
                     );
                 }
 
