@@ -257,6 +257,9 @@ export default {
                 return false;
             }
 
+            // Remove expired sessions.
+            prune();
+
             const stanzaId = getStanzaId(mek);
 
             if (!stanzaId) {
@@ -323,7 +326,9 @@ export default {
                 groupId
             );
 
-            pending.delete(stanzaId);
+            // IMPORTANT:
+            // Do not delete the menu after a successful selection.
+            // This allows the same menu to be reused for 10 minutes.
 
             // Enable AntiLink using WARN mode.
             if (text === '1' || text === '3') {

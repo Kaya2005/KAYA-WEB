@@ -162,6 +162,8 @@ export default {
 
     async handleReply(kaya, mek, from, body, ownerId) {
         try {
+            prune();
+
             const text = (body || '').trim();
 
             if (!['1', '2'].includes(text)) {
@@ -221,7 +223,8 @@ export default {
                 getSetting(ownerId, 'allPrefix', false)
             );
 
-            pending.delete(stanzaId);
+            // Menu is intentionally NOT deleted here.
+            // It remains usable until its TTL expires.
 
             if (currentState === newState) {
                 const sameMessage = newState

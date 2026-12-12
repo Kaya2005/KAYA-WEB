@@ -1,5 +1,7 @@
 
-// antiporn.js
+// ==========================================
+// commands/antiporn.js
+// ==========================================
 
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import { getSetting, setSetting } from '../setting.js';
@@ -7,6 +9,7 @@ import { boxMessage, errorBox, successBox } from '../setting/theme.js';
 import { classifyImage } from '../lib/nsfw.js';
 import { extractFrames } from '../lib/frames.js';
 import checkAdminOrOwner from '../setting/checkAdminOrOwner.js';
+
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 const THRESHOLD = 0.6;
@@ -670,7 +673,9 @@ export default {
                 }, { quoted: mek });
             }
 
-            pending.delete(stanzaId);
+            // IMPORTANT:
+            // Do not delete the menu after a successful selection.
+            // The same menu can be reused until its 10-minute expiration.
 
             const groupId = from.split('@')[0];
             const actualOwnerId = ownerId || getOwnerId(kaya);

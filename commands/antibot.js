@@ -195,6 +195,8 @@ export default {
 
     async handleReply(kaya, mek, from, body, ownerId) {
         try {
+            prune();
+
             const text = (body || '').trim();
 
             // Only accept the six available menu options.
@@ -234,7 +236,8 @@ export default {
                 groupId
             );
 
-            pending.delete(stanzaId);
+            // Menu is intentionally NOT deleted here.
+            // It remains usable until its TTL expires.
 
             // Enable AntiBot using WARN mode.
             if (text === '1' || text === '3') {
