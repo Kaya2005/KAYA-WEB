@@ -6,7 +6,7 @@ import { getSetting, setSetting } from '../setting.js';
 import { boxMessage, errorBox, successBox } from '../setting/theme.js';
 import { classifyImage } from '../lib/nsfw.js';
 import { extractFrames } from '../lib/frames.js';
-import { checkAdminOrOwner } from '../lib/permissions.js';
+import { checkAdminOrOwner } from '../setting/checkAdminOrOwner.js';
 
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
