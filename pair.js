@@ -1,3 +1,4 @@
+
 // ==========================================
 // PAIRING FILE - pair.js bot web
 // ==========================================
@@ -306,31 +307,6 @@ const welcomeActivatedThisRun = new Set();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ==========================================
-// LIMITE DE CONNEXIONS SIMULTANÉES (handshake)
-// Max 3 sessions en train de se connecter en même temps
-// ==========================================
-
-const MAX_CONCURRENT_CONNECTS = 3;
-let activeConnects = 0;
-const connectWaiters = [];
-
-async function acquireConnectSlot() {
-    if (activeConnects < MAX_CONCURRENT_CONNECTS) {
-        activeConnects++;
-        return;
-    }
-
-    await new Promise(resolve => connectWaiters.push(resolve));
-}
-
-function releaseConnectSlot() {
-    const next = connectWaiters.shift();
-
-    if (next) next();
-    else activeConnects--;
-}
-
-// ==========================================
 // SUPPRESSION DOSSIER
 // ==========================================
 
@@ -574,9 +550,6 @@ export default async function startpairing(
         status: "starting"
     };
 
-    // Compteur d'essais (remis à 0 après une connexion réussie)
-    let currentAttempt = attempt;
-
     rentbotTracker.set(number, tracker);
 
     const sessionPath = path.join(
@@ -638,23 +611,6 @@ export default async function startpairing(
     } = await useMultiFileAuthState(sessionPath);
 
     const version = await getWaVersion();
-
-    // ==========================================
-    // SLOT DE CONNEXION (max 3 en même temps)
-    // ==========================================
-
-    let slotReleased = false;
-
-    const release = () => {
-        if (!slotReleased) {
-            slotReleased = true;
-            releaseConnectSlot();
-        }
-    };
-
-    await acquireConnectSlot();
-
-    setTimeout(release, 45000); // sécurité si aucun événement n'arrive
 
     const kaya = makeWASocket({
         logger: pino({
@@ -847,9 +803,6 @@ export default async function startpairing(
             qr
         } = update;
 
-        // Libère la place dans la file de connexion
-        if (connection === "open" || connection === "close") release();
-
         // ======================================
         // PAIRING CODE GENERATION
         // ======================================
@@ -948,8 +901,6 @@ export default async function startpairing(
             );
 
             isReady = true;
-
-            currentAttempt = 0;
 
             tracker.status = "connected";
 
@@ -1163,7 +1114,7 @@ export default async function startpairing(
             }
 
             // ==================================
-            // LOGGED OUT (déconnecté par la personne) : suppression directe
+            // LOGGED OUT
             // ==================================
 
             if (
@@ -1195,18 +1146,17 @@ export default async function startpairing(
             } catch {}
 
             // ==================================
-            // AUTO RECONNECT (avec jitter, sans boucle infinie)
+            // AUTO RECONNECT
             // ==================================
 
-            if (currentAttempt < 10) {
-                const backoffDelay =
-                    Math.min(
-                        15000 * Math.pow(2, currentAttempt),
-                        5 * 60 * 1000
-                    ) + Math.floor(Math.random() * 10000);
+            if (attempt < 10) {
+                const backoffDelay = Math.min(
+                    15000 * Math.pow(2, attempt),
+                    5 * 60 * 1000
+                );
 
                 console.log(
-                    `${logPrefix} ⚠️ Nouvelle tentative ${currentAttempt + 1}/10 dans ${Math.ceil(backoffDelay / 1000)}s...`
+                    `${logPrefix} ⚠️ Nouvelle tentative ${attempt + 1}/10 dans ${Math.ceil(backoffDelay / 1000)}s...`
                 );
 
                 await sleep(backoffDelay);
@@ -1221,7 +1171,7 @@ export default async function startpairing(
                     nexusDevNumber,
                     teleId,
                     userName,
-                    currentAttempt + 1
+                    attempt + 1
                 ).catch(error => {
                     console.error(
                         `${logPrefix} ❌ Erreur reconnexion:`,
@@ -1230,19 +1180,29 @@ export default async function startpairing(
                 });
 
             } else {
-                // Session morte : on arrête de la relancer.
-                // Les fichiers restent, elle sera retentée au prochain redémarrage du bot.
                 console.log(
-                    `${logPrefix} 🛑 10 échecs, session mise en veille (plus de relance auto).`
+                    `${logPrefix} 🛑 Trop de tentatives. Pause de 5 minutes avant nouvelle tentative.`
                 );
 
-                closeConnection(kaya);
+                await sleep(5 * 60 * 1000);
 
                 if (
-                    rentbotTracker.get(number)?.connection === kaya
+                    rentbotTracker.get(number)?.connection !== kaya
                 ) {
-                    rentbotTracker.delete(number);
+                    return;
                 }
+
+                startpairing(
+                    nexusDevNumber,
+                    teleId,
+                    userName,
+                    0
+                ).catch(error => {
+                    console.error(
+                        `${logPrefix} ❌ Erreur reconnexion finale:`,
+                        error.message
+                    );
+                });
             }
         }
     });
