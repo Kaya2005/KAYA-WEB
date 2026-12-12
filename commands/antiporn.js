@@ -6,8 +6,7 @@ import { getSetting, setSetting } from '../setting.js';
 import { boxMessage, errorBox, successBox } from '../setting/theme.js';
 import { classifyImage } from '../lib/nsfw.js';
 import { extractFrames } from '../lib/frames.js';
-import { checkAdminOrOwner } from '../setting/checkAdminOrOwner.js';
-
+import checkAdminOrOwner from '../setting/checkAdminOrOwner.js';
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 const THRESHOLD = 0.6;
