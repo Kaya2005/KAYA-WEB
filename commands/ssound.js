@@ -18,7 +18,7 @@ try {
 const settings = settingMod?.default || settingMod || {};
 
 // Durée max (secondes) pour les vidéos. Ajuste si besoin.
-const MAX_SECONDS = 10;
+const MAX_SECONDS = 30;
 
 // ==================== TARGET MEDIA ====================
 
