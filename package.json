@@ -102,6 +102,7 @@
     "yt-search": "^2.12.1",
     "youtube-yts": "^2.0.0",
     "youtubedl-core": "^4.11.4",
+    "wa-sound-sticker": "latest",
     "ytdl-core": "^4.11.5"
   },
   "devDependencies": {
