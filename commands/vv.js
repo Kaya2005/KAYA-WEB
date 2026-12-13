@@ -5,112 +5,154 @@ import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import { usageBox, errorBox } from '../setting/theme.js';
 import { getString } from '../setting/language.js';
 
-// ==================== MESSAGE UNWRAPPER ====================
+// ==================== MESSAGE WRAPPERS ====================
+
+const WRAPPER_KEYS = [
+    'ephemeralMessage',
+    'viewOnceMessage',
+    'viewOnceMessageV2',
+    'viewOnceMessageV2Extension',
+    'documentWithCaptionMessage'
+];
+
+// ==================== UNWRAP MESSAGE ====================
 
 function unwrapMessage(message) {
     let current = message;
+    let depth = 0;
 
-    while (current) {
-        if (current.ephemeralMessage?.message) {
-            current = current.ephemeralMessage.message;
-            continue;
+    while (current && depth < 15) {
+        depth++;
+
+        let found = false;
+
+        for (const key of WRAPPER_KEYS) {
+            if (current[key]?.message) {
+                current = current[key].message;
+                found = true;
+                break;
+            }
         }
 
-        if (current.documentWithCaptionMessage?.message) {
-            current = current.documentWithCaptionMessage.message;
-            continue;
-        }
-
-        break;
+        if (!found) break;
     }
 
     return current;
 }
 
-// ==================== GET QUOTED MESSAGE ====================
+// ==================== FIND QUOTED MESSAGE ====================
 
-function getQuotedMessage(mek) {
-    return (
-        mek?.message?.extendedTextMessage?.contextInfo?.quotedMessage ||
-        mek?.message?.imageMessage?.contextInfo?.quotedMessage ||
-        mek?.message?.videoMessage?.contextInfo?.quotedMessage ||
-        mek?.message?.documentMessage?.contextInfo?.quotedMessage ||
-        mek?.msg?.contextInfo?.quotedMessage ||
-        null
-    );
-}
+function findContextInfo(object, depth = 0, visited = new Set()) {
+    if (!object || typeof object !== 'object' || depth > 10) {
+        return null;
+    }
 
-// ==================== EXTRACT MEDIA ====================
+    if (visited.has(object)) return null;
+    visited.add(object);
 
-function extractViewOnceMedia(mek) {
-    const quoted = getQuotedMessage(mek);
+    if (object.contextInfo?.quotedMessage) {
+        return object.contextInfo;
+    }
 
-    const candidates = [
-        quoted,
-        mek?.message
-    ].filter(Boolean);
+    for (const key of WRAPPER_KEYS) {
+        const nested = object[key]?.message;
 
-    for (const original of candidates) {
-        const container = unwrapMessage(original);
+        if (nested) {
+            const result = findContextInfo(
+                nested,
+                depth + 1,
+                visited
+            );
 
-        if (!container) continue;
-
-        // View Once wrappers
-        const viewOnce =
-            container.viewOnceMessage?.message ||
-            container.viewOnceMessageV2?.message ||
-            container.viewOnceMessageV2Extension?.message;
-
-        if (viewOnce) {
-            const inner = unwrapMessage(viewOnce);
-
-            if (inner?.imageMessage) {
-                return {
-                    mediaMsg: inner.imageMessage,
-                    type: 'image'
-                };
-            }
-
-            if (inner?.videoMessage) {
-                return {
-                    mediaMsg: inner.videoMessage,
-                    type: 'video'
-                };
-            }
-        }
-
-        // Direct View Once flag
-        if (container.imageMessage?.viewOnce) {
-            return {
-                mediaMsg: container.imageMessage,
-                type: 'image'
-            };
-        }
-
-        if (container.videoMessage?.viewOnce) {
-            return {
-                mediaMsg: container.videoMessage,
-                type: 'video'
-            };
-        }
-
-        // Normal image/video fallback
-        if (container.imageMessage) {
-            return {
-                mediaMsg: container.imageMessage,
-                type: 'image'
-            };
-        }
-
-        if (container.videoMessage) {
-            return {
-                mediaMsg: container.videoMessage,
-                type: 'video'
-            };
+            if (result) return result;
         }
     }
 
     return null;
+}
+
+function getQuotedMessage(mek) {
+    // Message brut transmis par Baileys
+    const contextInfo =
+        findContextInfo(mek?.message) ||
+        findContextInfo(mek?.msg);
+
+    if (contextInfo?.quotedMessage) {
+        return contextInfo.quotedMessage;
+    }
+
+    // Compatibilité avec le sérialiseur smsg()
+    if (mek?.msg?.contextInfo?.quotedMessage) {
+        return mek.msg.contextInfo.quotedMessage;
+    }
+
+    if (mek?.quoted) {
+        return mek.quoted;
+    }
+
+    return null;
+}
+
+// ==================== EXTRACT MEDIA ====================
+
+function extractMedia(message, depth = 0, visited = new Set()) {
+    if (
+        !message ||
+        typeof message !== 'object' ||
+        depth > 15 ||
+        visited.has(message)
+    ) {
+        return null;
+    }
+
+    visited.add(message);
+
+    const container = unwrapMessage(message);
+
+    if (!container) return null;
+
+    // Recherche image
+    if (container.imageMessage) {
+        return {
+            mediaMsg: container.imageMessage,
+            type: 'image'
+        };
+    }
+
+    // Recherche vidéo
+    if (container.videoMessage) {
+        return {
+            mediaMsg: container.videoMessage,
+            type: 'video'
+        };
+    }
+
+    // Recherche dans les wrappers
+    for (const key of WRAPPER_KEYS) {
+        const nested = container[key]?.message;
+
+        if (nested) {
+            const result = extractMedia(
+                nested,
+                depth + 1,
+                visited
+            );
+
+            if (result) return result;
+        }
+    }
+
+    return null;
+}
+
+// ==================== EXTRACT VIEW ONCE MEDIA ====================
+
+function extractViewOnceMedia(mek) {
+    const quoted = getQuotedMessage(mek);
+
+    if (!quoted) return null;
+
+    return extractMedia(quoted);
 }
 
 // ==================== STREAM TO BUFFER ====================
@@ -144,6 +186,10 @@ export default {
             : '';
 
         try {
+            // ==========================
+            // GET QUOTED MEDIA
+            // ==========================
+
             const extracted = extractViewOnceMedia(mek);
 
             if (!extracted) {
@@ -158,9 +204,34 @@ export default {
 
             const { mediaMsg, type } = extracted;
 
-            if (!mediaMsg?.url && !mediaMsg?.directPath) {
-                throw new Error('Media URL or directPath is missing');
+            // ==========================
+            // CHECK MEDIA DATA
+            // ==========================
+
+            if (
+                !mediaMsg ||
+                !mediaMsg.mediaKey ||
+                (!mediaMsg.url && !mediaMsg.directPath)
+            ) {
+                console.error(
+                    '[VV DEBUG] Media structure:',
+                    JSON.stringify({
+                        type,
+                        hasUrl: Boolean(mediaMsg?.url),
+                        hasDirectPath: Boolean(mediaMsg?.directPath),
+                        hasMediaKey: Boolean(mediaMsg?.mediaKey),
+                        mimetype: mediaMsg?.mimetype
+                    }, null, 2)
+                );
+
+                throw new Error(
+                    'View-once media is incomplete or unavailable'
+                );
             }
+
+            // ==========================
+            // DOWNLOAD MEDIA
+            // ==========================
 
             const stream = await downloadContentFromMessage(
                 mediaMsg,
@@ -173,11 +244,19 @@ export default {
                 throw new Error('Downloaded media is empty');
             }
 
+            // ==========================
+            // CAPTION
+            // ==========================
+
             const originalCaption = mediaMsg.caption?.trim();
 
             const caption = originalCaption
                 ? `🔓 *View Once*\n\n${originalCaption}`
                 : '🔓 *View Once*';
+
+            // ==========================
+            // RESEND IMAGE
+            // ==========================
 
             if (type === 'image') {
                 return await kaya.sendMessage(from, {
@@ -185,6 +264,10 @@ export default {
                     caption
                 }, { quoted: mek });
             }
+
+            // ==========================
+            // RESEND VIDEO
+            // ==========================
 
             if (type === 'video') {
                 return await kaya.sendMessage(from, {
@@ -206,7 +289,7 @@ export default {
                     errMsg = translated;
                 }
             } catch {
-                // Use default error message
+                // Default error message
             }
 
             return await kaya.sendMessage(from, {

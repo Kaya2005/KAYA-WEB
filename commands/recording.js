@@ -59,14 +59,14 @@ function getAction(rawAction) {
         off: 'off',
         non: 'off',
         no: 'off',
-        '0': 'off',
+        '2': 'off',
 
         status: 'status',
         statut: 'status',
         etat: 'status'
     };
 
-    return actionMap[rawAction?.toLowerCase()];
+    return actionMap[rawAction?.trim().toLowerCase()];
 }
 
 // ==================== APPLY ACTION ====================
@@ -134,9 +134,8 @@ export default {
                 const usageContent =
                     `${usageBox(prefix, 'recording', '<on/off/status>')}\n\n` +
                     `1. 🟢 ON\n` +
-                    `2. 🔴 OFF\n` +
-                    `3. 📊 STATUS\n\n` +
-                    `Reply with 1, 2 or 3.`;
+                    `2. 🔴 OFF\n\n` +
+                    `Reply with 1 or 2.`;
 
                 const sent = await kaya.sendMessage(from, {
                     text: boxMessage(
@@ -153,7 +152,7 @@ export default {
                     });
                 }
 
-                return;
+                return sent;
             }
 
             // ==================== DIRECT ACTION ====================
@@ -200,19 +199,22 @@ export default {
 
             if (entry.from !== from) return false;
 
-            const action = getAction(body.trim());
+            const action = getAction(body);
 
             if (!action) return false;
 
             const ownerId = getOwnerId(kaya);
-            const sender = mek.sender;
+            const sender = mek.sender || '';
 
-            // Owner verification
+            // ==================== OWNER VERIFICATION ====================
+
             if (!mek.key?.fromMe) {
-                if (
-                    !sender ||
-                    sender.split('@')[0] !== ownerId
-                ) {
+                const senderNumber = sender
+                    .split('@')[0]
+                    .split(':')[0]
+                    .replace(/[^0-9]/g, '');
+
+                if (!senderNumber || senderNumber !== ownerId) {
                     return false;
                 }
             }
@@ -224,6 +226,8 @@ export default {
                 action,
                 ownerId
             );
+
+            pending.delete(stanzaId);
 
             return true;
 

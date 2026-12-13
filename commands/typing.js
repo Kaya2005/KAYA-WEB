@@ -1,5 +1,8 @@
 
-// ==================== commands/typing.js ====================
+ // ==========================================
+ // commands/typing.js
+ // TYPING - UNIVERSAL REPLY SYSTEM
+ // ==========================================
 
 import { getSetting, setSetting } from '../setting.js';
 import {
@@ -48,29 +51,40 @@ function getOwnerId(kaya) {
         : '';
 }
 
+// ==================== ACTION MAP ====================
+
 const actionMap = {
+    // ON
     on: 'on',
     oui: 'on',
     yes: 'on',
     '1': 'on',
 
+    // OFF
     off: 'off',
     non: 'off',
     no: 'off',
     '0': 'off',
+    '2': 'off',
 
+    // STATUS
     status: 'status',
     statut: 'status',
-    etat: 'status'
+    etat: 'status',
+    '3': 'status'
 };
 
 function getAction(rawAction) {
-    return actionMap[rawAction?.toLowerCase()];
+    return actionMap[
+        String(rawAction || '').trim().toLowerCase()
+    ];
 }
 
 // ==================== SEND MENU ====================
 
 async function sendMenu(kaya, mek, from, ownerId, prefix) {
+    prune();
+
     const current = Boolean(
         getSetting(ownerId, 'typing', false)
     );
@@ -80,7 +94,7 @@ async function sendMenu(kaya, mek, from, ownerId, prefix) {
         : getString(ownerId, 'mode_off');
 
     const content =
-        `${getString(ownerId, 'typingStatusLabel')} : ${statusText}\n\n` +
+        `• TYPING MODE : ${current ? '🟢 ON (ENABLED)' : '🔴 OFF (DISABLED)'}\n\n` +
         `1. 🟢 ON\n` +
         `2. 🔴 OFF\n` +
         `3. 📊 STATUS\n\n` +
@@ -107,8 +121,31 @@ async function sendMenu(kaya, mek, from, ownerId, prefix) {
 
 // ==================== APPLY ACTION ====================
 
-async function applyAction(kaya, mek, from, action, ownerId, prefix) {
+async function applyAction(
+    kaya,
+    mek,
+    from,
+    action,
+    ownerId,
+    prefix
+) {
+    // ==================== ON ====================
+
     if (action === 'on') {
+        const current = Boolean(
+            getSetting(ownerId, 'typing', false)
+        );
+
+        if (current) {
+            return kaya.sendMessage(from, {
+                text: boxMessage(
+                    'TYPING',
+                    'Typing mode is already enabled.',
+                    'ℹ️'
+                )
+            }, { quoted: mek });
+        }
+
         await setSetting(ownerId, 'typing', true);
 
         return kaya.sendMessage(from, {
@@ -118,7 +155,23 @@ async function applyAction(kaya, mek, from, action, ownerId, prefix) {
         }, { quoted: mek });
     }
 
+    // ==================== OFF ====================
+
     if (action === 'off') {
+        const current = Boolean(
+            getSetting(ownerId, 'typing', false)
+        );
+
+        if (!current) {
+            return kaya.sendMessage(from, {
+                text: boxMessage(
+                    'TYPING',
+                    'Typing mode is already disabled.',
+                    'ℹ️'
+                )
+            }, { quoted: mek });
+        }
+
         await setSetting(ownerId, 'typing', false);
 
         return kaya.sendMessage(from, {
@@ -128,14 +181,23 @@ async function applyAction(kaya, mek, from, action, ownerId, prefix) {
         }, { quoted: mek });
     }
 
+    // ==================== STATUS ====================
+
     if (action === 'status') {
-        return sendMenu(
-            kaya,
-            mek,
-            from,
-            ownerId,
-            prefix
+        const current = Boolean(
+            getSetting(ownerId, 'typing', false)
         );
+
+        const content =
+            `• TYPING MODE : ${current ? '🟢 ON (ENABLED)' : '🔴 OFF (DISABLED)'}`;
+
+        return kaya.sendMessage(from, {
+            text: boxMessage(
+                'TYPING STATUS',
+                content,
+                '📊'
+            )
+        }, { quoted: mek });
     }
 }
 
@@ -156,8 +218,6 @@ export default {
             // ==================== MENU ====================
 
             if (!rawAction) {
-                prune();
-
                 return await sendMenu(
                     kaya,
                     mek,
@@ -181,7 +241,7 @@ export default {
 
             // ==================== DIRECT ACTION ====================
 
-            await applyAction(
+            return await applyAction(
                 kaya,
                 mek,
                 from,
@@ -201,7 +261,7 @@ export default {
         }
     },
 
-    // ==================== HANDLE REPLY ====================
+    // ==================== UNIVERSAL REPLY ====================
 
     async handleReply(kaya, mek, from, body, ownerId) {
         try {
@@ -222,14 +282,15 @@ export default {
 
             if (entry.from !== from) return false;
 
-            const action = getAction(body.trim());
+            const action = getAction(body);
 
             if (!action) return false;
 
             const botOwnerId = getOwnerId(kaya);
             const sender = mek.sender;
 
-            // Owner verification
+            // ==================== OWNER VERIFICATION ====================
+
             if (!mek.key?.fromMe) {
                 if (
                     !sender ||
@@ -238,6 +299,8 @@ export default {
                     return false;
                 }
             }
+
+            // ==================== APPLY ACTION ====================
 
             await applyAction(
                 kaya,

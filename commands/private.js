@@ -1,5 +1,5 @@
 
-// ==================== commands/private.js ====================
+ // ==================== commands/private.js ====================
 
 import { setSetting } from '../setting.js';
 import {
@@ -32,6 +32,7 @@ function getStanzaId(mek) {
         mek?.message?.videoMessage?.contextInfo?.stanzaId ||
         mek?.message?.documentMessage?.contextInfo?.stanzaId ||
         mek?.message?.audioMessage?.contextInfo?.stanzaId ||
+        mek?.message?.stickerMessage?.contextInfo?.stanzaId ||
         mek?.message?.interactiveResponseMessage?.contextInfo?.stanzaId ||
         mek?.message?.templateButtonReplyMessage?.contextInfo?.stanzaId ||
         mek?.message?.buttonsResponseMessage?.contextInfo?.stanzaId ||
@@ -47,18 +48,43 @@ function getBotId(kaya) {
         : '';
 }
 
+// ==================== ACTION MAP ====================
+
 function getAction(rawAction) {
     const actionMap = {
         on: 'on',
         yes: 'on',
+        oui: 'on',
         '1': 'on',
 
         off: 'off',
         no: 'off',
-        '0': 'off'
+        non: 'off',
+        '2': 'off'
     };
 
-    return actionMap[rawAction?.toLowerCase()];
+    return actionMap[rawAction?.trim().toLowerCase()];
+}
+
+// ==================== OWNER VERIFICATION ====================
+
+function isBotOwner(kaya, mek, botId) {
+    if (mek.key?.fromMe === true) {
+        return true;
+    }
+
+    const sender = mek.sender || '';
+
+    if (!sender || !botId) {
+        return false;
+    }
+
+    const senderNumber = sender
+        .split('@')[0]
+        .split(':')[0]
+        .replace(/[^0-9]/g, '');
+
+    return senderNumber === botId;
 }
 
 // ==================== APPLY ACTION ====================
@@ -162,7 +188,7 @@ export default {
 
     // ==================== HANDLE REPLY ====================
 
-    async handleReply(kaya, mek, from, body) {
+    async handleReply(kaya, mek, from, body, ownerId) {
         try {
             prune();
 
@@ -181,25 +207,19 @@ export default {
 
             if (entry.from !== from) return false;
 
-            const rawAction = body.trim();
-            const action = getAction(rawAction);
+            const action = getAction(body);
 
-            if (!action) {
-                return false;
-            }
+            if (!action) return false;
+
+            // ==================== OWNER CHECK ====================
 
             const botId = getBotId(kaya);
 
-            // Owner verification
-            const sender = mek.sender;
-
-            if (!sender || sender.split('@')[0] !== botId) {
-                const ownerJid = `${botId}@s.whatsapp.net`;
-
-                if (sender !== ownerJid && !mek.key?.fromMe) {
-                    return false;
-                }
+            if (!isBotOwner(kaya, mek, botId)) {
+                return false;
             }
+
+            // ==================== EXECUTE ====================
 
             await applyAction(
                 kaya,
@@ -208,6 +228,8 @@ export default {
                 action,
                 botId
             );
+
+            pending.delete(stanzaId);
 
             return true;
 
