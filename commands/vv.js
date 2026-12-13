@@ -1,9 +1,9 @@
-
 // ==================== commands/vv.js ====================
 
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import { usageBox, errorBox } from '../setting/theme.js';
 import { getString } from '../setting/language.js';
+import { getViewOnce } from '../setting/viewOnceCache.js';
 
 // ==================== MESSAGE WRAPPERS ====================
 
@@ -40,7 +40,7 @@ function unwrapMessage(message) {
     return current;
 }
 
-// ==================== FIND QUOTED MESSAGE ====================
+// ==================== FIND CONTEXT INFO ====================
 
 function findContextInfo(object, depth = 0, visited = new Set()) {
     if (!object || typeof object !== 'object' || depth > 10) {
@@ -54,16 +54,18 @@ function findContextInfo(object, depth = 0, visited = new Set()) {
         return object.contextInfo;
     }
 
+    // Recherche dans les types de messages courants (extendedTextMessage, etc.)
+    for (const value of Object.values(object)) {
+        if (value && typeof value === 'object' && value.contextInfo?.quotedMessage) {
+            return value.contextInfo;
+        }
+    }
+
     for (const key of WRAPPER_KEYS) {
         const nested = object[key]?.message;
 
         if (nested) {
-            const result = findContextInfo(
-                nested,
-                depth + 1,
-                visited
-            );
-
+            const result = findContextInfo(nested, depth + 1, visited);
             if (result) return result;
         }
     }
@@ -72,7 +74,6 @@ function findContextInfo(object, depth = 0, visited = new Set()) {
 }
 
 function getQuotedMessage(mek) {
-    // Message brut transmis par Baileys
     const contextInfo =
         findContextInfo(mek?.message) ||
         findContextInfo(mek?.msg);
@@ -111,33 +112,19 @@ function extractMedia(message, depth = 0, visited = new Set()) {
 
     if (!container) return null;
 
-    // Recherche image
     if (container.imageMessage) {
-        return {
-            mediaMsg: container.imageMessage,
-            type: 'image'
-        };
+        return { mediaMsg: container.imageMessage, type: 'image' };
     }
 
-    // Recherche vidéo
     if (container.videoMessage) {
-        return {
-            mediaMsg: container.videoMessage,
-            type: 'video'
-        };
+        return { mediaMsg: container.videoMessage, type: 'video' };
     }
 
-    // Recherche dans les wrappers
     for (const key of WRAPPER_KEYS) {
         const nested = container[key]?.message;
 
         if (nested) {
-            const result = extractMedia(
-                nested,
-                depth + 1,
-                visited
-            );
-
+            const result = extractMedia(nested, depth + 1, visited);
             if (result) return result;
         }
     }
@@ -148,6 +135,13 @@ function extractMedia(message, depth = 0, visited = new Set()) {
 // ==================== EXTRACT VIEW ONCE MEDIA ====================
 
 function extractViewOnceMedia(mek) {
+    // 1) Cache (média sauvegardé à la réception, clés intactes)
+    const ctx = findContextInfo(mek?.message) || findContextInfo(mek?.msg);
+    const cached = getViewOnce(ctx?.stanzaId);
+
+    if (cached) return cached;
+
+    // 2) Fallback : média présent dans le message cité
     const quoted = getQuotedMessage(mek);
 
     if (!quoted) return null;
@@ -161,11 +155,7 @@ async function streamToBuffer(stream) {
     const chunks = [];
 
     for await (const chunk of stream) {
-        chunks.push(
-            Buffer.isBuffer(chunk)
-                ? chunk
-                : Buffer.from(chunk)
-        );
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
 
     return Buffer.concat(chunks);
@@ -194,11 +184,7 @@ export default {
 
             if (!extracted) {
                 return await kaya.sendMessage(from, {
-                    text: usageBox(
-                        prefix,
-                        'vv',
-                        '<reply to view-once media>'
-                    )
+                    text: usageBox(prefix, 'vv', '<reply to view-once media>')
                 }, { quoted: mek });
             }
 
@@ -224,20 +210,14 @@ export default {
                     }, null, 2)
                 );
 
-                throw new Error(
-                    'View-once media is incomplete or unavailable'
-                );
+                throw new Error('View-once media is incomplete or unavailable');
             }
 
             // ==========================
             // DOWNLOAD MEDIA
             // ==========================
 
-            const stream = await downloadContentFromMessage(
-                mediaMsg,
-                type
-            );
-
+            const stream = await downloadContentFromMessage(mediaMsg, type);
             const buffer = await streamToBuffer(stream);
 
             if (!buffer || buffer.length === 0) {
@@ -255,7 +235,7 @@ export default {
                 : '🔓 *View Once*';
 
             // ==========================
-            // RESEND IMAGE
+            // RESEND
             // ==========================
 
             if (type === 'image') {
@@ -264,10 +244,6 @@ export default {
                     caption
                 }, { quoted: mek });
             }
-
-            // ==========================
-            // RESEND VIDEO
-            // ==========================
 
             if (type === 'video') {
                 return await kaya.sendMessage(from, {
